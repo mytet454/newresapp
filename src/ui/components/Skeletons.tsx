@@ -1,14 +1,14 @@
 /**
  * src/ui/components/Skeletons.tsx
  * Clinical Ledger Skeleton placeholders:
- * Calm, static geometry matching the loaded layout (no entrance/pulse animation).
+ * Subtle shimmer geometry matching loaded content (automatically disabled under prefers-reduced-motion).
  */
 import React from 'react';
 
 export const Skeleton: React.FC<{ className?: string }> = ({ className = 'h-4 w-full' }) => (
   <div
     aria-hidden="true"
-    className={`bg-[var(--color-surface-subtle)] rounded-[8px] ${className}`}
+    className={`clinical-shimmer rounded-[8px] ${className}`}
   />
 );
 
@@ -20,7 +20,7 @@ export const TableSkeleton: React.FC<{ rows?: number }> = ({ rows = 6 }) => {
       className="w-full space-y-3"
       dir="rtl"
     >
-      <div className="flex flex-wrap items-center justify-between gap-3 py-2 border-b border-[var(--color-line)]">
+      <div className="flex flex-wrap items-center justify-between gap-3 py-2 border-b border-line">
         <Skeleton className="h-11 w-64 rounded-[var(--radius-control)]" />
         <div className="flex items-center gap-2">
           <Skeleton className="h-11 w-28 rounded-[var(--radius-control)]" />
@@ -28,14 +28,14 @@ export const TableSkeleton: React.FC<{ rows?: number }> = ({ rows = 6 }) => {
         </div>
       </div>
 
-      <div className="bg-[var(--color-surface)] border border-[var(--color-line)] rounded-[var(--radius-card)] overflow-hidden">
-        <div className="h-11 bg-[var(--color-surface-subtle)] border-b border-[var(--color-line)] px-4 flex items-center gap-6">
+      <div className="bg-surface border border-line rounded-[var(--radius-card)] overflow-hidden">
+        <div className="h-11 bg-surface-subtle border-b border-line px-4 flex items-center gap-6">
           <Skeleton className="h-4 w-28" />
           <Skeleton className="h-4 w-36" />
           <Skeleton className="h-4 w-24" />
           <Skeleton className="h-4 w-20" />
         </div>
-        <div className="divide-y divide-[var(--color-line)]">
+        <div className="divide-y divide-line">
           {Array.from({ length: rows }).map((_, i) => (
             <div key={i} className="px-4 py-3.5 flex items-center justify-between gap-4">
               <Skeleton className="h-4 w-1/4" />

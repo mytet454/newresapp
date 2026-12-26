@@ -2,7 +2,7 @@
  * src/ui/pages/CustomerPortal.tsx
  * Clinical Ledger Customer Area (Hospital & Individual Buyer Portal):
  * - Profile overview + linked office switcher (Clinical card, no gradient washes)
- * - 3 KpiTiles, Tabs for Invoices & Account Statement, RTL Print Modal (#printable-section)
+ * - 3 KpiTiles, Tabs for Invoices & Account Statement, RTL Print (StatementPrint + CustomerPortalInvoicePrint + usePrint())
  * - Uses StatusBadge (icon + word), MoneyText, TableSkeleton, EmptyState, and error recovery
  */
 import React, { useCallback, useEffect, useState } from 'react';
@@ -25,14 +25,18 @@ import { MoneyText, formatWesternInt } from '../utils/formatMoney';
 import { Button } from '../components/Button';
 import { EmptyState } from '../components/EmptyState';
 import { Modal } from '../components/Modal';
+import { InlineErrorCard } from '../components/PageStateCards';
 import { Select } from '../components/Select';
 import { TableSkeleton } from '../components/Skeletons';
 import { KpiTile } from '../components/StatCard';
 import { StatusBadge } from '../components/StatusBadge';
 import { Tabs } from '../components/Tabs';
 
+import { CustomerPortalInvoicePrint, StatementPrint, usePrint } from '../print';
+
 export const CustomerPortal: React.FC = () => {
   const { user } = useAuth();
+  const { print } = usePrint();
   const { showToast } = useToast();
   const { navigateWithIntent } = useNavigationIntent();
 
@@ -107,30 +111,11 @@ export const CustomerPortal: React.FC = () => {
   if (loadError) {
     return (
       <div className="max-w-6xl mx-auto" dir="rtl">
-        <div
-          role="alert"
-          className="clinical-card p-6 border border-[var(--color-danger-border)] bg-[var(--color-danger-bg)]/40 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4"
-        >
-          <div className="flex items-start gap-3">
-            <AlertTriangle
-              className="w-6 h-6 text-[var(--color-danger-ink)] shrink-0"
-              strokeWidth={1.75}
-            />
-            <div>
-              <h1 className="text-[18px] font-semibold text-[var(--color-danger-ink)]">
-                تعذر تحميل بوابة المشتري
-              </h1>
-              <p className="text-[14px] text-[var(--color-ink)] mt-0.5">{loadError}</p>
-            </div>
-          </div>
-          <Button
-            variant="secondary"
-            onClick={loadPortal}
-            leftIcon={<RefreshCw className="w-4 h-4" strokeWidth={1.75} />}
-          >
-            إعادة المحاولة
-          </Button>
-        </div>
+        <InlineErrorCard
+          title="تعذر تحميل بوابة المشتري"
+          message={loadError}
+          onRetry={loadPortal}
+        />
       </div>
     );
   }
@@ -401,14 +386,33 @@ export const CustomerPortal: React.FC = () => {
             <Button
               variant="secondary"
               size="sm"
-              onClick={() => window.print()}
+              onClick={() => {
+                const printDoc = (
+                  <StatementPrint
+                    office={{ name: currentStatement.officeName || 'سوق المستلزمات الطبية' }}
+                    title="كشف حساب المشتري"
+                    partyName={user?.name || 'العميل'}
+                    debitLabel="مدين (مشترياتك)"
+                    creditLabel="دائن (مدفوعاتك)"
+                    balanceLabel="الرصيد التراكمي"
+                    transactions={currentStatement.transactions}
+                    finalBalance={currentStatement.currentBalance}
+                    finalBalanceLabel="الرصيد القائم:"
+                    totalOwed={currentStatement.totalOwed}
+                    totalPaid={currentStatement.totalPaid}
+                  />
+                );
+                void print(printDoc, {
+                  title: `كشف حساب - ${currentStatement.officeName || 'المكتب'}`,
+                });
+              }}
               leftIcon={<Printer className="w-4 h-4" strokeWidth={1.75} />}
             >
               طباعة كشف الحساب
             </Button>
           </div>
 
-          <div id="printable-section" className="overflow-x-auto" dir="rtl" lang="ar">
+          <div className="overflow-x-auto" dir="rtl" lang="ar">
             <table className="w-full text-right text-[14px]">
               <thead className="bg-[var(--color-canvas)] border-b border-[var(--color-line)] text-[var(--color-muted)]">
                 <tr>
@@ -481,104 +485,47 @@ export const CustomerPortal: React.FC = () => {
         description={selectedInvoice ? `المكتب المجهز: ${selectedInvoice.officeName}` : undefined}
         maxWidth="lg"
       >
-        {selectedInvoice && (
-          <div className="space-y-5">
-            <div
-              id="printable-section"
-              className="space-y-4 text-[14px]"
-              dir="rtl"
-              lang="ar"
-            >
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 bg-[var(--color-surface-subtle)] border border-[var(--color-line)] p-4 rounded-[var(--radius-control)]">
-                <div>
-                  <span className="text-[var(--color-muted)] block">التاريخ:</span>
-                  <span className="num-tabular font-semibold text-[var(--color-ink)]">
-                    {new Date(selectedInvoice.date).toLocaleDateString('ar-IQ')}
-                  </span>
-                </div>
-                <div>
-                  <span className="text-[var(--color-muted)] block">طريقة الدفع:</span>
-                  <span className="font-semibold text-[var(--color-ink)]">
-                    {selectedInvoice.paymentMethod === 'cash'
-                      ? 'نقدي'
-                      : selectedInvoice.paymentMethod === 'transfer'
-                      ? 'تحويل مصرفي'
-                      : 'آجل'}
-                  </span>
-                </div>
-                <div>
-                  <span className="text-[var(--color-muted)] block">المدفوع:</span>
-                  <MoneyText amount={selectedInvoice.paid} size="sm" tone="success" />
-                </div>
-                <div>
-                  <span className="text-[var(--color-muted)] block">المتبقي:</span>
-                  <MoneyText
-                    amount={Math.max(0, selectedInvoice.total - selectedInvoice.paid)}
-                    size="sm"
-                    tone={selectedInvoice.total - selectedInvoice.paid > 0 ? 'warning' : 'muted'}
-                  />
-                </div>
-              </div>
+        {selectedInvoice && (() => {
+          const printDoc = (
+            <CustomerPortalInvoicePrint
+              office={{ name: selectedInvoice.officeName }}
+              number={selectedInvoice.number}
+              date={selectedInvoice.date}
+              partyName={user?.name}
+              paymentMethod={selectedInvoice.paymentMethod}
+              paid={selectedInvoice.paid}
+              total={selectedInvoice.total}
+              lines={selectedInvoice.lines.map((l: any) => ({
+                productName: l.productName || l.productId,
+                quantity: l.quantity,
+                unitPrice: l.unitPrice,
+                discount: l.discount || 0,
+                total: l.total,
+              }))}
+            />
+          );
+          return (
+            <div className="space-y-5">
+              {printDoc}
 
-              <div className="overflow-x-auto border border-[var(--color-line)] rounded-[var(--radius-control)]">
-                <table className="w-full text-right text-[14px]">
-                  <thead className="bg-[var(--color-canvas)] border-b border-[var(--color-line)] text-[var(--color-muted)]">
-                    <tr>
-                      <th scope="col" className="p-3 font-semibold">
-                        المادة الطبية
-                      </th>
-                      <th scope="col" className="p-3 font-semibold text-center">
-                        الكمية
-                      </th>
-                      <th scope="col" className="p-3 font-semibold text-left">
-                        السعر
-                      </th>
-                      <th scope="col" className="p-3 font-semibold text-left">
-                        الخصم
-                      </th>
-                      <th scope="col" className="p-3 font-semibold text-left">
-                        الإجمالي
-                      </th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-[var(--color-line)]">
-                    {selectedInvoice.lines.map((l: any, idx: number) => (
-                      <tr key={idx}>
-                        <td className="p-3 font-semibold text-[var(--color-ink)]">
-                          {l.productName || l.productId}
-                        </td>
-                        <td className="p-3 text-center num-tabular">{l.quantity}</td>
-                        <td className="p-3 text-left num-tabular">
-                          {formatWesternInt(l.unitPrice)} د.ع
-                        </td>
-                        <td className="p-3 text-left num-tabular">
-                          {formatWesternInt(l.discount || 0)} د.ع
-                        </td>
-                        <td className="p-3 text-left font-bold num-tabular">
-                          {formatWesternInt(l.total)} د.ع
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
+              <div className="flex items-center justify-between pt-3 border-t border-[var(--color-line)]">
+                <Button
+                  variant="primary"
+                  size="sm"
+                  onClick={() =>
+                    void print(printDoc, { title: `فاتورة مبيعات - ${selectedInvoice.number}` })
+                  }
+                  leftIcon={<Printer className="w-4 h-4" strokeWidth={1.75} />}
+                >
+                  طباعة الفاتورة
+                </Button>
+                <Button variant="secondary" onClick={() => setSelectedInvoice(null)}>
+                  رجوع
+                </Button>
               </div>
             </div>
-
-            <div className="flex items-center justify-between pt-3 border-t border-[var(--color-line)]">
-              <Button
-                variant="primary"
-                size="sm"
-                onClick={() => window.print()}
-                leftIcon={<Printer className="w-4 h-4" strokeWidth={1.75} />}
-              >
-                طباعة الفاتورة
-              </Button>
-              <Button variant="secondary" onClick={() => setSelectedInvoice(null)}>
-                رجوع
-              </Button>
-            </div>
-          </div>
-        )}
+          );
+        })()}
       </Modal>
     </div>
   );

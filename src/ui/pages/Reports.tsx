@@ -7,15 +7,17 @@
  * 4. أعمار ذمم العملاء (Customer Ageing: 0-30, 31-60, 61-90, +90)
  * 5. أفضل العملاء (Top Customers)
  * 6. أفضل المواد الطبية (Top Products)
- * Every report supports period/as-of filters, RTL A4 #printable-section printing, and UTF-8 BOM CSV export.
+ * Every report supports period/as-of filters, RTL A4 ReportPrint printing, and UTF-8 BOM CSV export.
  * Accessible to Owner, Accountant, and Read-Only External Accountant.
  */
 import React, { useCallback, useEffect, useState } from 'react';
 import {
   AlertTriangle,
+  ArrowRight,
   Award,
   BarChart3,
   CheckCircle2,
+  ChevronLeft,
   Clock,
   Download,
   Eye,
@@ -45,6 +47,8 @@ import { Button } from '../components/Button';
 import { EmptyState } from '../components/EmptyState';
 import { Input } from '../components/Input';
 import { Modal } from '../components/Modal';
+import { PageHeader } from '../components/PageHeader';
+import { InlineErrorCard } from '../components/PageStateCards';
 import { TableSkeleton } from '../components/Skeletons';
 import { KpiTile } from '../components/StatCard';
 import { StatusBadge } from '../components/StatusBadge';
@@ -59,8 +63,11 @@ type ReportTabKey =
   | 'top_customers'
   | 'top_products';
 
+import { ReportPrint, usePrint } from '../print';
+
 export const Reports: React.FC = () => {
   const { user, office } = useAuth();
+  const { print } = usePrint();
   const { mode, term } = useUiMode();
   const { showToast } = useToast();
 
@@ -70,6 +77,7 @@ export const Reports: React.FC = () => {
   const defaultYearStart = `${now.getFullYear()}-01-01`;
   const defaultToday = now.toISOString().slice(0, 10);
 
+  const [viewMode, setViewMode] = useState<'index' | 'detail'>('index');
   const [activeTab, setActiveTab] = useState<ReportTabKey>('profit_loss');
   const [periodStart, setPeriodStart] = useState<string>(defaultYearStart);
   const [periodEnd, setPeriodEnd] = useState<string>(defaultToday);
@@ -319,7 +327,7 @@ export const Reports: React.FC = () => {
             </div>
           )}
 
-          <div className="bg-[var(--color-surface)] border border-[var(--color-line)] rounded-[var(--radius-card)] overflow-hidden">
+          <div className="clinical-card overflow-hidden">
             <div className="px-5 py-3.5 bg-[var(--color-surface-subtle)] border-b border-[var(--color-line)] flex items-center justify-between">
               <span className="font-semibold text-[var(--color-ink)]">
                 قائمة الدخل للفترة <span className="num-tabular">{periodStart}</span> إلى{' '}
@@ -333,8 +341,8 @@ export const Reports: React.FC = () => {
               </div>
               <div className="px-5 py-3.5 flex justify-between">
                 <span>يُطرح: {term('cogs')}</span>
-                <span className="num-tabular font-semibold text-[var(--color-danger-ink)]">
-                  ({formatWesternInt(plData.costOfGoodsSold)} د.ع)
+                <span className="num-tabular font-semibold text-[var(--color-danger-ink)]" dir="rtl">
+                  (<span className="inline-block">{formatWesternInt(plData.costOfGoodsSold)} د.ع</span>)
                 </span>
               </div>
               <div className="px-5 py-3.5 flex justify-between bg-[var(--color-surface-subtle)] font-bold">
@@ -343,8 +351,8 @@ export const Reports: React.FC = () => {
               </div>
               <div className="px-5 py-3.5 flex justify-between">
                 <span>يُطرح: المصاريف التشغيلية والرواتب</span>
-                <span className="num-tabular font-semibold text-[var(--color-danger-ink)]">
-                  ({formatWesternInt(plData.operatingExpenses)} د.ع)
+                <span className="num-tabular font-semibold text-[var(--color-danger-ink)]" dir="rtl">
+                  (<span className="inline-block">{formatWesternInt(plData.operatingExpenses)} د.ع</span>)
                 </span>
               </div>
               <div className="px-5 py-4 flex justify-between bg-[var(--color-surface-subtle)] font-bold text-[16px]">
@@ -397,7 +405,7 @@ export const Reports: React.FC = () => {
 
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
             {/* Assets Side */}
-            <div className="bg-[var(--color-surface)] border border-[var(--color-line)] rounded-[var(--radius-card)] overflow-hidden">
+            <div className="clinical-card overflow-hidden">
               <div className="px-4 py-3 bg-[var(--color-surface-subtle)] border-b border-[var(--color-line)] font-semibold text-[var(--color-ink)]">
                 الأصول (الموجودات)
               </div>
@@ -429,7 +437,7 @@ export const Reports: React.FC = () => {
             </div>
 
             {/* Liabilities & Equity Side */}
-            <div className="bg-[var(--color-surface)] border border-[var(--color-line)] rounded-[var(--radius-card)] overflow-hidden">
+            <div className="clinical-card overflow-hidden">
               <div className="px-4 py-3 bg-[var(--color-surface-subtle)] border-b border-[var(--color-line)] font-semibold text-[var(--color-ink)]">
                 الخصوم وحقوق الملكية
               </div>
@@ -781,7 +789,7 @@ export const Reports: React.FC = () => {
           description="وسّع نطاق التاريخ لعرض قائمة أكثر المواد الطبية مبيعاً."
         />
       ) : (
-        <div className="bg-[var(--color-surface)] border border-[var(--color-line)] rounded-[var(--radius-card)] overflow-hidden">
+        <div className="clinical-card overflow-hidden">
           <div className="overflow-x-auto">
             <table className="w-full text-right text-[14px]">
               <thead className="bg-[var(--color-surface-subtle)] border-b border-[var(--color-line)] text-[var(--color-muted)]">
@@ -839,35 +847,121 @@ export const Reports: React.FC = () => {
     return null;
   };
 
+  const reportGroups: {
+    groupTitle: string;
+    items: {
+      key: ReportTabKey;
+      title: string;
+      desc: string;
+      icon: React.ReactNode;
+    }[];
+  }[] = [
+    {
+      groupTitle: 'مبيعات ومخزون',
+      items: [
+        {
+          key: 'top_customers',
+          title: 'أفضل العملاء',
+          desc: 'ترتيب المستشفيات والعملاء حسب حجم المشتريات.',
+          icon: <Award className="w-5 h-5" strokeWidth={1.75} />,
+        },
+        {
+          key: 'top_products',
+          title: 'أفضل المواد',
+          desc: 'المواد الأكثر مبيعاً ومساهمتها في الإيرادات.',
+          icon: <Package className="w-5 h-5" strokeWidth={1.75} />,
+        },
+      ],
+    },
+    {
+      groupTitle: 'ذمم',
+      items: [
+        {
+          key: 'customer_ageing',
+          title: 'أعمار ذمم العملاء',
+          desc: 'تحليل الديون المستحقة حسب الفترات (0–30، 31–60، 61–90، +90 يوماً).',
+          icon: <Clock className="w-5 h-5" strokeWidth={1.75} />,
+        },
+      ],
+    },
+    {
+      groupTitle: 'مالية',
+      items: [
+        {
+          key: 'profit_loss',
+          title: 'الأرباح والخسائر',
+          desc: 'ملخص المبيعات، تكلفة البضاعة، المصاريف، وصافي الربح.',
+          icon: <TrendingUp className="w-5 h-5" strokeWidth={1.75} />,
+        },
+        {
+          key: 'balance_sheet',
+          title: 'الميزانية العمومية',
+          desc: 'الأصول والالتزامات وحقوق الملكية كما في تاريخ محدد.',
+          icon: <Scale className="w-5 h-5" strokeWidth={1.75} />,
+        },
+        {
+          key: 'cash_flow',
+          title: 'التدفقات النقدية',
+          desc: 'حركة النقد الداخل والخارج خلال الفترة المختارة.',
+          icon: <Wallet className="w-5 h-5" strokeWidth={1.75} />,
+        },
+      ],
+    },
+  ];
+
+  const openReport = (key: ReportTabKey) => {
+    setActiveTab(key);
+    setViewMode('detail');
+  };
+
   return (
     <div className="space-y-6" dir="rtl">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-[var(--color-line)]">
-        <div>
-          <h1 className="clinical-heading-1">{AR_STRINGS.reports.title}</h1>
-          <p className="text-[14px] text-[var(--color-muted)] mt-1 clinical-prose">
-            {AR_STRINGS.reports.subtitle}
-          </p>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2">
-          <Button
-            variant="secondary"
-            size="sm"
-            onClick={handleExportCsv}
-            leftIcon={<Download className="w-4 h-4" strokeWidth={1.75} />}
-          >
-            {AR_STRINGS.reports.exportCsv}
-          </Button>
-          <Button
-            variant="primary"
-            size="sm"
-            onClick={() => setPrintModalOpen(true)}
-            leftIcon={<Printer className="w-4 h-4" strokeWidth={1.75} />}
-          >
-            {AR_STRINGS.reports.printReport}
-          </Button>
-        </div>
-      </div>
+      <PageHeader
+        title={viewMode === 'index' ? AR_STRINGS.reports.title : REPORT_TITLES[activeTab]}
+        summary={
+          viewMode === 'index'
+            ? 'اختر تقريراً لاستعراض الملخص والتفاصيل والطباعة أو التصدير.'
+            : AR_STRINGS.reports.subtitle
+        }
+        breadcrumbs={
+          viewMode === 'detail'
+            ? [
+                { label: AR_STRINGS.reports.title, onClick: () => setViewMode('index') },
+                { label: REPORT_TITLES[activeTab] },
+              ]
+            : undefined
+        }
+        secondaryActions={
+          viewMode === 'detail' ? (
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => setViewMode('index')}
+              leftIcon={<ArrowRight className="w-4 h-4" strokeWidth={1.75} />}
+            >
+              التقارير
+            </Button>
+          ) : undefined
+        }
+        overflowActions={
+          viewMode === 'detail'
+            ? [
+                {
+                  key: 'print',
+                  label: AR_STRINGS.reports.printReport,
+                  icon: <Printer className="w-4 h-4" strokeWidth={1.75} />,
+                  onClick: () => setPrintModalOpen(true),
+                },
+                {
+                  key: 'csv',
+                  label: AR_STRINGS.reports.exportCsv,
+                  icon: <Download className="w-4 h-4" strokeWidth={1.75} />,
+                  onClick: handleExportCsv,
+                },
+              ]
+            : undefined
+        }
+      />
 
       {isReadOnly && (
         <div
@@ -888,169 +982,154 @@ export const Reports: React.FC = () => {
         </div>
       )}
 
-      <Tabs
-        tabs={[
-          {
-            key: 'profit_loss',
-            label: 'الأرباح والخسائر',
-            icon: <TrendingUp className="w-5 h-5" strokeWidth={1.75} />,
-          },
-          {
-            key: 'balance_sheet',
-            label: 'الميزانية العمومية',
-            icon: <Scale className="w-5 h-5" strokeWidth={1.75} />,
-          },
-          {
-            key: 'cash_flow',
-            label: 'التدفقات النقدية',
-            icon: <Wallet className="w-5 h-5" strokeWidth={1.75} />,
-          },
-          {
-            key: 'customer_ageing',
-            label: 'أعمار ذمم العملاء',
-            icon: <Clock className="w-5 h-5" strokeWidth={1.75} />,
-          },
-          {
-            key: 'top_customers',
-            label: 'أفضل العملاء',
-            icon: <Award className="w-5 h-5" strokeWidth={1.75} />,
-          },
-          {
-            key: 'top_products',
-            label: 'أفضل المواد',
-            icon: <Package className="w-5 h-5" strokeWidth={1.75} />,
-          },
-        ]}
-        activeKey={activeTab}
-        onChange={(k) => setActiveTab(k as ReportTabKey)}
-      />
-
-      {/* Filter Bar */}
-      <div className="clinical-card p-4 flex flex-col sm:flex-row sm:items-end justify-between gap-4">
-        {usesPeriodRange ? (
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 flex-1 max-w-xl">
-            <Input
-              label="من تاريخ"
-              type="date"
-              value={periodStart}
-              onChange={(e) => setPeriodStart(e.target.value)}
-            />
-            <Input
-              label="إلى تاريخ"
-              type="date"
-              value={periodEnd}
-              onChange={(e) => setPeriodEnd(e.target.value)}
-            />
-          </div>
-        ) : (
-          <div className="max-w-xs flex-1">
-            <Input
-              label="كما في تاريخ"
-              type="date"
-              value={asOfDate}
-              onChange={(e) => setAsOfDate(e.target.value)}
-            />
-          </div>
-        )}
-
-        <Button
-          variant="secondary"
-          size="sm"
-          onClick={loadActiveReport}
-          leftIcon={<RefreshCw className="w-4 h-4" strokeWidth={1.75} />}
-        >
-          تحديث التقرير
-        </Button>
-      </div>
-
-      {loadError ? (
-        <div
-          role="alert"
-          className="clinical-card p-6 border border-[var(--color-danger-border)] bg-[var(--color-danger-bg)]/40 flex items-center justify-between gap-4"
-        >
-          <div className="flex items-center gap-2 text-[var(--color-danger-ink)] font-semibold">
-            <AlertTriangle className="w-5 h-5 shrink-0" strokeWidth={1.75} />
-            <span>{loadError}</span>
-          </div>
-          <Button variant="secondary" size="sm" onClick={loadActiveReport}>
-            إعادة المحاولة
-          </Button>
+      {viewMode === 'index' ? (
+        <div className="space-y-6">
+          {reportGroups.map((group) => (
+            <section key={group.groupTitle} className="space-y-3">
+              <h2 className="text-[14px] font-bold text-[var(--color-muted)]">
+                {group.groupTitle}
+              </h2>
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
+                {group.items.map((item) => (
+                  <button
+                    key={item.key}
+                    type="button"
+                    onClick={() => openReport(item.key)}
+                    className="clinical-card p-4 text-right flex items-start justify-between gap-3 hover:border-[var(--color-primary)] hover:bg-[var(--color-primary-soft)]/25 transition-colors cursor-pointer clinical-focus group"
+                  >
+                    <div className="flex items-start gap-3 min-w-0">
+                      <span className="w-10 h-10 rounded-[var(--radius-control)] bg-[var(--color-primary-soft)] text-[var(--color-primary-strong)] flex items-center justify-center shrink-0">
+                        {item.icon}
+                      </span>
+                      <div className="min-w-0">
+                        <p className="text-[15px] font-bold text-[var(--color-ink)]">
+                          {item.title}
+                        </p>
+                        <p className="text-[13px] text-[var(--color-muted)] mt-0.5 leading-snug">
+                          {item.desc}
+                        </p>
+                      </div>
+                    </div>
+                    <ChevronLeft
+                      className="w-4 h-4 text-[var(--color-muted)] group-hover:text-[var(--color-primary-strong)] shrink-0 mt-1"
+                      strokeWidth={1.75}
+                    />
+                  </button>
+                ))}
+              </div>
+            </section>
+          ))}
         </div>
-      ) : loading ? (
-        <TableSkeleton rows={5} />
       ) : (
-        renderReportBody(false)
+        <>
+          {/* Filter Bar */}
+          <div className="clinical-card p-4 flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+            {usesPeriodRange ? (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 flex-1 max-w-xl">
+                <Input
+                  label="من تاريخ"
+                  type="date"
+                  value={periodStart}
+                  onChange={(e) => setPeriodStart(e.target.value)}
+                />
+                <Input
+                  label="إلى تاريخ"
+                  type="date"
+                  value={periodEnd}
+                  onChange={(e) => setPeriodEnd(e.target.value)}
+                />
+              </div>
+            ) : (
+              <div className="max-w-xs flex-1">
+                <Input
+                  label="كما في تاريخ"
+                  type="date"
+                  value={asOfDate}
+                  onChange={(e) => setAsOfDate(e.target.value)}
+                />
+              </div>
+            )}
+
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={loadActiveReport}
+              leftIcon={<RefreshCw className="w-4 h-4" strokeWidth={1.75} />}
+            >
+              تحديث التقرير
+            </Button>
+          </div>
+
+          {loadError ? (
+            <InlineErrorCard
+              title="تعذر تحميل التقرير"
+              message={loadError}
+              onRetry={loadActiveReport}
+            />
+          ) : loading ? (
+            <TableSkeleton rows={5} />
+          ) : (
+            renderReportBody(false)
+          )}
+        </>
       )}
 
-      {/* Printable Report Modal (#printable-section RTL A4) */}
+      {/* Printable Report Modal (renders ReportPrint; prints via #print-root) */}
       <Modal
         isOpen={printModalOpen}
         onClose={() => setPrintModalOpen(false)}
         title={`معاينة طباعة: ${REPORT_TITLES[activeTab]}`}
         maxWidth="xl"
       >
-        <div className="space-y-4">
-          <div className="flex items-center justify-between p-3 bg-[var(--color-primary-soft)] border border-[var(--color-primary)] rounded-[var(--radius-control)] text-[14px] text-[var(--color-primary-strong)]">
-            <span>تقرير مالي رسمي منسق للطباعة بالاتجاه العربي (RTL).</span>
-            <Button
-              variant="primary"
-              size="sm"
-              onClick={() => window.print()}
-              leftIcon={<Printer className="w-5 h-5" strokeWidth={1.75} />}
+        {(() => {
+          const periodText = usesPeriodRange
+            ? `الفترة: ${periodStart} — ${periodEnd}`
+            : `كما في: ${asOfDate}`;
+          const printDoc = (
+            <ReportPrint
+              office={office}
+              fallbackOfficeName={AR_STRINGS.app.title}
+              reportTitle={REPORT_TITLES[activeTab]}
+              periodText={periodText}
+              preparedByName={user?.name}
             >
-              طباعة الآن
-            </Button>
-          </div>
-
-          <div
-            id="printable-section"
-            className="p-8 bg-white border border-[var(--color-line)] rounded-[var(--radius-control)] text-[var(--color-ink)] space-y-6"
-            dir="rtl"
-            lang="ar"
-          >
-            <div className="flex items-center justify-between border-b-2 border-[var(--color-ink)] pb-4">
-              <div>
-                <h1 className="text-[20px] font-bold">{office?.name || AR_STRINGS.app.title}</h1>
-                <p className="text-[14px] text-[var(--color-muted)] mt-1">
-                  {office?.city || 'بغداد'} | هاتف:{' '}
-                  <span className="num-tabular">{office?.phone || '07701234567'}</span>
-                </p>
+              {renderReportBody(true)}
+            </ReportPrint>
+          );
+          const triggerPrint = () => {
+            void print(printDoc, { title: `${REPORT_TITLES[activeTab]} - ${periodText}` });
+          };
+          return (
+            <div className="space-y-4">
+              <div className="flex items-center justify-between p-3 bg-[var(--color-primary-soft)] border border-[var(--color-primary)] rounded-[var(--radius-control)] text-[14px] text-[var(--color-primary-strong)]">
+                <span>تقرير مالي رسمي منسق للطباعة بالاتجاه العربي (RTL).</span>
+                <Button
+                  variant="primary"
+                  size="sm"
+                  onClick={triggerPrint}
+                  leftIcon={<Printer className="w-5 h-5" strokeWidth={1.75} />}
+                >
+                  طباعة الآن
+                </Button>
               </div>
-              <div className="text-left text-[14px]">
-                <div className="font-bold text-[16px] flex items-center gap-1.5 justify-end">
-                  <BarChart3 className="w-4 h-4" strokeWidth={1.75} />
-                  <span>{REPORT_TITLES[activeTab]}</span>
-                </div>
-                <div className="num-tabular text-[var(--color-muted)] mt-0.5">
-                  {usesPeriodRange
-                    ? `الفترة: ${periodStart} — ${periodEnd}`
-                    : `كما في: ${asOfDate}`}
-                </div>
+
+              {printDoc}
+
+              <div className="flex justify-end gap-3 pt-2">
+                <Button variant="secondary" onClick={() => setPrintModalOpen(false)}>
+                  {AR_STRINGS.common.back}
+                </Button>
+                <Button
+                  variant="primary"
+                  onClick={triggerPrint}
+                  leftIcon={<Printer className="w-5 h-5" strokeWidth={1.75} />}
+                >
+                  طباعة الآن
+                </Button>
               </div>
             </div>
-
-            {renderReportBody(true)}
-
-            <div className="pt-6 border-t border-[var(--color-line)] flex flex-wrap justify-between gap-4 text-[14px] text-[var(--color-muted)]">
-              <div>أُعد بواسطة: {user?.name}</div>
-              <div>تاريخ الطباعة: <span className="num-tabular">{new Date().toLocaleDateString('en-CA')}</span></div>
-              <div>ختم المكتب: ___________________</div>
-            </div>
-          </div>
-
-          <div className="flex justify-end gap-3 pt-2">
-            <Button variant="secondary" onClick={() => setPrintModalOpen(false)}>
-              {AR_STRINGS.common.back}
-            </Button>
-            <Button
-              variant="primary"
-              onClick={() => window.print()}
-              leftIcon={<Printer className="w-5 h-5" strokeWidth={1.75} />}
-            >
-              طباعة الآن
-            </Button>
-          </div>
-        </div>
+          );
+        })()}
       </Modal>
     </div>
   );

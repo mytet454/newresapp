@@ -41,20 +41,20 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
           <div
             className={`w-11 h-11 rounded-[var(--radius-control)] flex items-center justify-center shrink-0 border ${
               isDestructive
-                ? 'bg-[var(--color-danger-bg)] text-[var(--color-danger-ink)] border-[var(--color-danger-border)]'
-                : 'bg-[var(--color-warning-bg)] text-[var(--color-warning-ink)] border-[var(--color-warning-border)]'
+                ? 'bg-danger-bg text-danger-ink border-danger-border'
+                : 'bg-warning-bg text-warning-ink border-warning-border'
             }`}
           >
             <AlertTriangle className="w-5 h-5" strokeWidth={1.75} />
           </div>
-          <p className="text-[16px] text-[var(--color-ink)] leading-relaxed clinical-prose">
+          <p className="text-[16px] text-ink leading-relaxed clinical-prose">
             {message}
           </p>
         </div>
 
         {children}
 
-        <div className="flex items-center justify-end gap-3 pt-4 border-t border-[var(--color-line)]">
+        <div className="flex items-center justify-end gap-3 pt-4 border-t border-line">
           <Button variant="secondary" onClick={onClose} disabled={isLoading}>
             {cancelLabel}
           </Button>

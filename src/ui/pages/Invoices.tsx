@@ -22,8 +22,11 @@ import {
   CheckCircle2,
   ChevronDown,
   ChevronUp,
+  Clock,
+  CreditCard,
   Eye,
   FileText,
+  History,
   Package,
   Plus,
   Printer,
@@ -31,6 +34,7 @@ import {
   RotateCcw,
   ShoppingCart,
   Trash2,
+  Wallet,
 } from 'lucide-react';
 import { addDaysToYmd, getTodayYmd } from '../../domain/advancedAccounting';
 import {
@@ -53,6 +57,7 @@ import {
   Warehouse,
 } from '../../domain/types';
 import { services } from '../../services';
+import { secureRandomId, secureRandomInt } from '../../utils/random';
 import { useAuth } from '../context/AuthContext';
 import { useNavigationIntent } from '../context/NavigationIntentContext';
 import { useOffline } from '../context/OfflineContext';
@@ -61,23 +66,30 @@ import { useUiMode } from '../context/UiModeContext';
 import { AR_STRINGS } from '../strings/ar';
 import { MoneyText, formatWesternInt } from '../utils/formatMoney';
 import { Button } from '../components/Button';
+import { CollapsibleOptions } from '../components/CollapsibleOptions';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { ConsequenceBox } from '../components/ConsequenceBox';
 import { Column, DataTable, RowAction } from '../components/DataTable';
 import { Input } from '../components/Input';
 import { InvoiceScannerModal } from '../components/InvoiceScannerModal';
+import { KeyboardHintBar } from '../components/KeyboardHintBar';
 import { Modal } from '../components/Modal';
 import { MoneyInput } from '../components/MoneyInput';
+import { PageHeader } from '../components/PageHeader';
+import { DangerZoneCard, SuccessCheckBadge } from '../components/PageStateCards';
 import { QuantityInput } from '../components/QuantityInput';
 import { SearchableSelect } from '../components/SearchableSelect';
+import { SectionCard } from '../components/SectionCard';
 import { SegmentedControl } from '../components/SegmentedControl';
 import { Select } from '../components/Select';
 import { TableSkeleton } from '../components/Skeletons';
 import { KpiTile } from '../components/StatCard';
 import { StatusBadge } from '../components/StatusBadge';
+import { StickyActionBar } from '../components/StickyActionBar';
 import { Tabs, TabItem } from '../components/Tabs';
 import { TermHelp } from '../components/TermHelp';
 import { QrCodeSvg } from '../components/QrCodeSvg';
+import { InvoicePrint, usePrint } from '../print';
 
 type ViewMode = 'list' | 'new_sale' | 'new_purchase' | 'detail';
 
@@ -102,7 +114,7 @@ interface PurchaseDraftLine {
 }
 
 function makeUid(): string {
-  return 'line_' + Math.random().toString(36).slice(2, 9);
+  return secureRandomId('line', '', 6);
 }
 
 function todayDateInput(): string {
@@ -122,11 +134,12 @@ function addMonthsFromToday(months: number): string {
 }
 
 function makeClientOpId(prefix = 'op_inv'): string {
-  return `${prefix}_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+  return secureRandomId(prefix, '', 6);
 }
 
 export const Invoices: React.FC = () => {
   const { user, office } = useAuth();
+  const { print } = usePrint();
   const { intent, consumeIntent, navigateWithIntent } = useNavigationIntent();
   const { isOnline, queueSaleOffline } = useOffline();
   const { showToast } = useToast();
@@ -156,7 +169,7 @@ export const Invoices: React.FC = () => {
 
   // Detail Page State
   const [selectedInvoice, setSelectedInvoice] = useState<Invoice | null>(null);
-  const [detailTab, setDetailTab] = useState<'lines' | 'journal'>('lines');
+  const [detailTab, setDetailTab] = useState<'lines' | 'payments' | 'journal' | 'history'>('lines');
   const [invoiceJournalEntries, setInvoiceJournalEntries] = useState<any[]>([]);
   const [loadingJournal, setLoadingJournal] = useState<boolean>(false);
 
@@ -352,7 +365,7 @@ export const Invoices: React.FC = () => {
           {
             uid: makeUid(),
             productId: activeProds[0]?.id || '',
-            lotNumber: 'LOT-' + new Date().getFullYear() + '-' + Math.floor(Math.random() * 900 + 100),
+            lotNumber: 'LOT-' + new Date().getFullYear() + '-' + secureRandomInt(100, 1000),
             expiryDate: defaultExpiryInput(),
             quantity: 10,
             purchasePrice: activeProds[0]?.purchasePrice || 5000,
@@ -568,7 +581,7 @@ export const Invoices: React.FC = () => {
       {
         uid: newUid,
         productId: defaultProd?.id || '',
-        lotNumber: 'LOT-' + new Date().getFullYear() + '-' + Math.floor(Math.random() * 900 + 100),
+        lotNumber: 'LOT-' + new Date().getFullYear() + '-' + secureRandomInt(100, 1000),
         expiryDate: defaultExpiryInput(),
         quantity: 10,
         purchasePrice: defaultProd?.purchasePrice || 5000,
@@ -1093,6 +1106,7 @@ export const Invoices: React.FC = () => {
       key: 'number',
       header: AR_STRINGS.invoices.invoiceNumber,
       sortable: true,
+      alwaysVisible: true,
       mobilePriority: 1,
       searchValue: (item) => `${item.number} ${getPartyName(item.partyId)}`,
       render: (item) => (
@@ -1100,11 +1114,8 @@ export const Invoices: React.FC = () => {
           <span className="num-tabular font-semibold text-[var(--color-ink)] block">
             {item.number}
           </span>
-          <span className="text-[14px] text-[var(--color-muted)] block md:hidden">
+          <span className="text-[13px] text-[var(--color-muted)] block md:hidden truncate max-w-[200px]">
             {getPartyName(item.partyId)}
-          </span>
-          <span className="text-[14px] text-[var(--color-muted)] num-tabular hidden md:block">
-            {new Date(item.date).toLocaleDateString('ar-IQ')}
           </span>
         </div>
       ),
@@ -1112,6 +1123,7 @@ export const Invoices: React.FC = () => {
     {
       key: 'partyId',
       header: AR_STRINGS.invoices.party,
+      alwaysVisible: true,
       mobilePriority: 'hide',
       searchValue: (item) => getPartyName(item.partyId),
       render: (item) => (
@@ -1119,12 +1131,38 @@ export const Invoices: React.FC = () => {
       ),
     },
     {
+      key: 'date',
+      header: 'التاريخ',
+      sortable: true,
+      mobilePriority: 'hide',
+      searchValue: (item) => item.date.slice(0, 10),
+      render: (item) => (
+        <span className="text-[14px] text-[var(--color-muted)] num-tabular whitespace-nowrap">
+          {new Date(item.date).toLocaleDateString('ar-IQ')}
+        </span>
+      ),
+    },
+    {
       key: 'total',
       header: AR_STRINGS.invoices.total,
       sortable: true,
+      alwaysVisible: true,
       align: 'left',
       mobilePriority: 2,
-      render: (item) => <MoneyText amount={item.total} size="md" />,
+      render: (item) => {
+        const rem = Math.max(0, item.total - item.paid);
+        const showRem = item.status !== 'void' && rem > 0;
+        return (
+          <div className="text-left">
+            <MoneyText amount={item.total} size="md" />
+            {showRem && (
+              <span className="block text-[12px] font-semibold text-[var(--color-warning-ink)] num-tabular">
+                متبقي: {formatWesternInt(rem)} د.ع
+              </span>
+            )}
+          </div>
+        );
+      },
     },
     ...(!isSimple
       ? [
@@ -1133,6 +1171,7 @@ export const Invoices: React.FC = () => {
             header: AR_STRINGS.invoices.remaining,
             align: 'left' as const,
             mobilePriority: 'hide' as const,
+            defaultHidden: true,
             render: (item: Invoice) => {
               const rem = Math.max(0, item.total - item.paid);
               return (
@@ -1148,33 +1187,23 @@ export const Invoices: React.FC = () => {
             key: 'paymentMethod',
             header: AR_STRINGS.invoices.paymentMethod,
             mobilePriority: 'hide' as const,
-            render: (item: Invoice) => {
-              if (item.paymentMethod === 'cash') {
-                return (
-                  <StatusBadge variant="success" size="sm">
-                    نقدي
-                  </StatusBadge>
-                );
-              }
-              if (item.paymentMethod === 'transfer') {
-                return (
-                  <StatusBadge variant="teal" size="sm">
-                    تحويل
-                  </StatusBadge>
-                );
-              }
-              return (
-                <StatusBadge variant="warning" size="sm">
-                  آجل
-                </StatusBadge>
-              );
-            },
+            defaultHidden: true,
+            render: (item: Invoice) => (
+              <span className="text-[13px] font-semibold text-[var(--color-muted)]">
+                {item.paymentMethod === 'cash'
+                  ? 'نقدي'
+                  : item.paymentMethod === 'transfer'
+                  ? 'تحويل'
+                  : 'آجل'}
+              </span>
+            ),
           },
         ]
       : []),
     {
       key: 'status',
       header: AR_STRINGS.invoices.status,
+      alwaysVisible: true,
       mobilePriority: 'status',
       render: (item) =>
         item.status === 'void' ? (
@@ -1183,7 +1212,7 @@ export const Invoices: React.FC = () => {
           </StatusBadge>
         ) : item.total - item.paid > 0 ? (
           <StatusBadge variant="warning" size="sm">
-            غير مسددة بالكامل
+            غير مسددة
           </StatusBadge>
         ) : (
           <StatusBadge variant="success" size="sm">
@@ -1193,13 +1222,14 @@ export const Invoices: React.FC = () => {
     },
   ];
 
+  const getPrimaryRowAction = (item: Invoice): RowAction<Invoice> => ({
+    key: 'details',
+    label: 'عرض',
+    icon: <Eye className="w-4 h-4" strokeWidth={1.75} />,
+    onClick: () => handleOpenDetails(item),
+  });
+
   const getRowActions = (item: Invoice): RowAction<Invoice>[] => [
-    {
-      key: 'details',
-      label: AR_STRINGS.invoices.viewDetails,
-      icon: <Eye className="w-4 h-4" strokeWidth={1.75} />,
-      onClick: () => handleOpenDetails(item),
-    },
     {
       key: 'print',
       label: 'طباعة الفاتورة',
@@ -1246,9 +1276,7 @@ export const Invoices: React.FC = () => {
       return (
         <div className="max-w-2xl mx-auto py-8" dir="rtl">
           <div className="clinical-card p-6 sm:p-8 text-center space-y-5">
-            <div className="w-16 h-16 mx-auto rounded-[var(--radius-card)] bg-[var(--color-success-bg)] border border-[var(--color-success-border)] text-[var(--color-success-ink)] flex items-center justify-center">
-              <CheckCircle2 className="w-9 h-9" strokeWidth={1.75} />
-            </div>
+            <SuccessCheckBadge size="lg" className="mx-auto" />
 
             <div className="space-y-1.5">
               <h1 className="clinical-heading-1">
@@ -1313,38 +1341,45 @@ export const Invoices: React.FC = () => {
     }
 
     return (
-      <form onSubmit={(e) => { e.preventDefault(); handleSaveInvoice(false); }} onKeyDown={handleFormKeyDown} className="space-y-5 pb-28 sm:pb-24" dir="rtl" noValidate>
-        {/* Top Bar */}
-        <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-[var(--color-line)]">
-          <div className="flex items-center gap-3">
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              onClick={handleRequestLeaveForm}
-              leftIcon={<ArrowRight className="w-5 h-5" strokeWidth={1.75} />}
-            >
-              رجوع
-            </Button>
-            <div>
-              <h1 className="clinical-heading-1">
-                {formKind === 'sale'
-                  ? isCashier
-                    ? 'فاتورة بيع سريعة'
-                    : 'إنشاء فاتورة بيع'
-                  : 'إنشاء فاتورة شراء'}
-              </h1>
-              <p className="text-[14px] text-[var(--color-muted)]">
-                {isCashier
-                  ? 'ابحث عن المادة الطبية وأدخل الكمية؛ ينقلك زر Enter للسطر التالي و Ctrl+Enter للحفظ.'
-                  : 'شاشة موحدة سريعة: زر Enter يتنقل بين الحقول ويضيف سطراً جديداً، و Ctrl+Enter يحفظ الفاتورة.'}
-              </p>
-            </div>
-          </div>
-
-          {!isCashier && (
-            <div className="flex flex-wrap items-center gap-2">
-              {formKind === 'purchase' && !isReadOnly && (
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          handleSaveInvoice(false);
+        }}
+        onKeyDown={handleFormKeyDown}
+        className="space-y-5 pb-28 xl:pb-8"
+        dir="rtl"
+        noValidate
+      >
+        <PageHeader
+          title={
+            formKind === 'sale'
+              ? isCashier
+                ? 'فاتورة بيع سريعة'
+                : 'إنشاء فاتورة بيع'
+              : 'إنشاء فاتورة شراء'
+          }
+          summary={
+            isCashier
+              ? 'ابحث عن المادة الطبية وأدخل الكمية؛ ينقلك Enter للسطر التالي و Ctrl+Enter للحفظ.'
+              : 'شاشة إدخال سريعة بعمودين مع ملخص فوري للمبالغ وأثر الفاتورة قبل الحفظ.'
+          }
+          breadcrumbs={[
+            { label: AR_STRINGS.invoices.title, onClick: handleRequestLeaveForm },
+            { label: formKind === 'sale' ? 'فاتورة بيع جديدة' : 'فاتورة شراء جديدة' },
+          ]}
+          secondaryActions={
+            <>
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                onClick={handleRequestLeaveForm}
+                leftIcon={<ArrowRight className="w-4 h-4" strokeWidth={1.75} />}
+              >
+                رجوع
+              </Button>
+              {!isCashier && formKind === 'purchase' && !isReadOnly && (
                 <Button
                   type="button"
                   variant="secondary"
@@ -1355,43 +1390,41 @@ export const Invoices: React.FC = () => {
                   {AR_STRINGS.scanner.openButton}
                 </Button>
               )}
-              <Button
-                type="button"
-                variant={formKind === 'sale' ? 'primary' : 'secondary'}
-                size="sm"
-                onClick={() => {
-                  if (formKind !== 'sale') initNewForm('sale');
-                }}
-              >
-                فاتورة بيع
-              </Button>
-              <Button
-                type="button"
-                variant={formKind === 'purchase' ? 'primary' : 'secondary'}
-                size="sm"
-                onClick={() => {
-                  if (formKind !== 'purchase') initNewForm('purchase');
-                }}
-              >
-                فاتورة شراء
-              </Button>
-            </div>
-          )}
-        </div>
+              {!isCashier && (
+                <SegmentedControl
+                  ariaLabel="نوع الفاتورة"
+                  value={formKind}
+                  onChange={(v) => {
+                    const nextKind = v as 'sale' | 'purchase';
+                    if (formKind !== nextKind) initNewForm(nextKind);
+                  }}
+                  options={[
+                    { value: 'sale', label: 'فاتورة بيع' },
+                    { value: 'purchase', label: 'فاتورة شراء' },
+                  ]}
+                />
+              )}
+            </>
+          }
+        />
 
         {formError && (
           <div
             role="alert"
-            className="p-4 bg-[var(--color-danger-bg)] border border-[var(--color-danger-border)] rounded-[var(--radius-control)] text-[14px] font-semibold text-[var(--color-danger-ink)] flex items-start gap-2.5"
+            className="p-4 bg-danger-bg border border-danger-border rounded-[var(--radius-control)] text-[14px] font-semibold text-danger-ink flex items-start gap-2.5"
           >
             <AlertTriangle className="w-5 h-5 shrink-0 mt-0.5" strokeWidth={1.75} />
             <span>{formError}</span>
           </div>
         )}
 
-        {/* Section 1: Party, Payment Choice & Smart Defaults */}
-        <section className="clinical-card p-5 space-y-4">
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4 items-start">
+        {/* Two-column Clinical Ledger Entry Layout */}
+        <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
+          {/* Start side (Right in RTL): Party + Payment Choice + Lines + Extra */}
+          <div className="xl:col-span-8 space-y-5 min-w-0">
+            {/* Section 1: Party, 3 Large Payment Choice Cards & Smart Defaults */}
+            <section className="clinical-card p-5 space-y-5">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4 items-start">
             {/* Customer / Supplier + inline add */}
             <div className="space-y-1.5">
               <div className="flex items-center justify-between gap-2">
@@ -1442,36 +1475,98 @@ export const Invoices: React.FC = () => {
               />
             </div>
 
-            <div className="space-y-2.5">
-              <span className="block text-[14px] font-semibold text-[var(--color-ink)]">
+            <div className="space-y-2.5 md:col-span-2">
+              <span className="block text-[14px] font-semibold text-ink">
                 طريقة الاستلام / الدفع
               </span>
-              <SegmentedControl
-                ariaLabel="اختيار حالة الدفع"
-                value={paymentChoice}
-                onChange={(v) => {
-                  const choice = v as 'full' | 'partial' | 'credit';
-                  setPaymentChoice(choice);
-                  setFormPaymentMethod(choice === 'full' ? paymentChannel : 'credit');
-                  if (choice === 'partial' && partialPaidAmount === 0 && formTotals.netTotal > 0) {
-                    setPartialPaidAmount(Math.round(formTotals.netTotal / 2));
-                  }
-                  setIsDirty(true);
-                }}
-                options={
-                  formKind === 'sale'
-                    ? [
-                        { value: 'full', label: 'استلمت المبلغ كاملاً' },
-                        { value: 'partial', label: 'استلمت جزءاً' },
-                        { value: 'credit', label: 'آجل (على الحساب)' },
-                      ]
-                    : [
-                        { value: 'full', label: 'دفعت المبلغ كاملاً' },
-                        { value: 'partial', label: 'دفعت جزءاً' },
-                        { value: 'credit', label: 'آجل (على الحساب)' },
-                      ]
-                }
-              />
+              <div
+                role="group"
+                aria-label="اختيار حالة الدفع"
+                className="grid grid-cols-1 sm:grid-cols-3 gap-3"
+              >
+                {(formKind === 'sale'
+                  ? [
+                      {
+                        value: 'full' as const,
+                        label: 'استلمت المبلغ كاملاً',
+                        hint: 'نقداً أو بتحويل مصرفي',
+                        icon: <Wallet className="w-5 h-5" strokeWidth={1.75} />,
+                      },
+                      {
+                        value: 'partial' as const,
+                        label: 'استلمت جزءاً',
+                        hint: 'دفعة أولى والباقي ذمة',
+                        icon: <CreditCard className="w-5 h-5" strokeWidth={1.75} />,
+                      },
+                      {
+                        value: 'credit' as const,
+                        label: 'آجل (على الحساب)',
+                        hint: 'يُسجل بالكامل كرصيد للتحصيل',
+                        icon: <Clock className="w-5 h-5" strokeWidth={1.75} />,
+                      },
+                    ]
+                  : [
+                      {
+                        value: 'full' as const,
+                        label: 'دفعت المبلغ كاملاً',
+                        hint: 'نقداً أو بتحويل مصرفي',
+                        icon: <Wallet className="w-5 h-5" strokeWidth={1.75} />,
+                      },
+                      {
+                        value: 'partial' as const,
+                        label: 'دفعت جزءاً',
+                        hint: 'دفعة أولى والباقي للمورد',
+                        icon: <CreditCard className="w-5 h-5" strokeWidth={1.75} />,
+                      },
+                      {
+                        value: 'credit' as const,
+                        label: 'آجل (على الحساب)',
+                        hint: 'يُسجل بالكامل كدين للمورد',
+                        icon: <Clock className="w-5 h-5" strokeWidth={1.75} />,
+                      },
+                    ]
+                ).map((opt) => {
+                  const active = paymentChoice === opt.value;
+                  return (
+                    <button
+                      key={opt.value}
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() => {
+                        setPaymentChoice(opt.value);
+                        setFormPaymentMethod(opt.value === 'full' ? paymentChannel : 'credit');
+                        if (opt.value === 'partial' && partialPaidAmount === 0 && formTotals.netTotal > 0) {
+                          setPartialPaidAmount(Math.round(formTotals.netTotal / 2));
+                        }
+                        setIsDirty(true);
+                      }}
+                      className={`p-4 rounded-[var(--radius-card)] border text-right flex items-start gap-3 transition-[background-color,border-color,transform] duration-150 clinical-press cursor-pointer clinical-focus min-h-[76px] ${
+                        active
+                          ? 'bg-primary-soft border-primary text-primary-strong shadow-[var(--shadow-level-1)] ring-2 ring-primary/20'
+                          : 'bg-surface border-control-border/70 text-ink hover:bg-surface-subtle/60'
+                      }`}
+                    >
+                      <span
+                        className={`w-10 h-10 rounded-[var(--radius-control)] flex items-center justify-center shrink-0 ${
+                          active
+                            ? 'bg-primary text-on-primary shadow-[var(--shadow-level-1)]'
+                            : 'bg-surface-subtle text-muted'
+                        }`}
+                      >
+                        {opt.icon}
+                      </span>
+                      <span className="min-w-0 block space-y-0.5">
+                        <span className="block text-[14px] font-bold leading-tight">
+                          {opt.label}
+                        </span>
+                        <span className="block text-[12px] text-muted leading-snug">
+                          {opt.hint}
+                        </span>
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
 
               {paymentChoice !== 'credit' && (
                 <div className="flex flex-wrap items-center gap-3 pt-1">
@@ -1525,50 +1620,7 @@ export const Invoices: React.FC = () => {
             )}
           </div>
 
-          {/* Secondary Header Options (Date & Optional Supplier Due Date) */}
-          <div className="pt-2 border-t border-[var(--color-line)]">
-            <button
-              type="button"
-              onClick={() => setHeaderExtraOpen((v) => !v)}
-              aria-expanded={headerExtraOpen}
-              className="inline-flex items-center gap-1.5 text-[14px] font-semibold text-[var(--color-primary-strong)] hover:underline cursor-pointer min-h-[36px] clinical-focus rounded px-1"
-            >
-              {headerExtraOpen ? (
-                <ChevronUp className="w-4 h-4" strokeWidth={1.75} />
-              ) : (
-                <ChevronDown className="w-4 h-4" strokeWidth={1.75} />
-              )}
-              <span>خيارات إضافية (تاريخ اليوم: {formDate})</span>
-            </button>
-
-            {headerExtraOpen && (
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-3">
-                <Input
-                  label="تاريخ الفاتورة"
-                  type="date"
-                  value={formDate}
-                  onChange={(e) => {
-                    setFormDate(e.target.value);
-                    setIsDirty(true);
-                  }}
-                  required
-                />
-
-                {formKind === 'purchase' && formTotals.remaining > 0 && (
-                  <Input
-                    label="تاريخ استحقاق السداد للمورد (اختياري)"
-                    type="date"
-                    value={formDueDate}
-                    onChange={(e) => {
-                      setFormDueDate(e.target.value);
-                      setIsDirty(true);
-                    }}
-                    helperText="لإصدار تنبيه تلقائي في مركز الإشعارات قبل الموعد."
-                  />
-                )}
-              </div>
-            )}
-          </div>
+          {/* Secondary header options moved into the unified "خيارات إضافية" panel below */}
 
           {/* Inline Quick Add Customer / Supplier (Name & Phone only initially) */}
           {showInlinePartyForm && canCreateParty && (
@@ -1721,7 +1773,7 @@ export const Invoices: React.FC = () => {
                   >
                     <div className="grid grid-cols-1 md:grid-cols-12 gap-3 items-end">
                       {/* Product Search */}
-                      <div className={isCashier ? 'md:col-span-5' : 'md:col-span-4'}>
+                      <div className="md:col-span-12">
                         <SearchableSelect
                           ref={(el) => {
                             productRefs.current[line.uid] = el;
@@ -1759,7 +1811,7 @@ export const Invoices: React.FC = () => {
                       </div>
 
                       {/* Quantity */}
-                      <div className="md:col-span-2">
+                      <div className="md:col-span-3">
                         <QuantityInput
                           ref={(el) => {
                             qtyRefs.current[line.uid] = el;
@@ -1804,7 +1856,7 @@ export const Invoices: React.FC = () => {
                       </div>
 
                       {/* Unit Price */}
-                      <div className="md:col-span-2">
+                      <div className="md:col-span-4">
                         <MoneyInput
                           ref={(el) => {
                             priceRefs.current[line.uid] = el;
@@ -1829,7 +1881,7 @@ export const Invoices: React.FC = () => {
                       </div>
 
                       {/* Line Discount */}
-                      <div className="md:col-span-2">
+                      <div className="md:col-span-4">
                         <MoneyInput
                           ref={(el) => {
                             discountRefs.current[line.uid] = el;
@@ -2042,8 +2094,8 @@ export const Invoices: React.FC = () => {
                         : 'bg-[var(--color-canvas)] border-[var(--color-line)]'
                     }`}
                   >
-                    <div className="grid grid-cols-1 md:grid-cols-12 gap-3 items-end">
-                      <div className="md:col-span-3">
+                    <div className="grid grid-cols-1 md:grid-cols-12 gap-3 items-start">
+                      <div className="md:col-span-12">
                         <SearchableSelect
                           ref={(el) => {
                             productRefs.current[line.uid] = el;
@@ -2073,7 +2125,7 @@ export const Invoices: React.FC = () => {
                         />
                       </div>
 
-                      <div className="md:col-span-2">
+                      <div className="md:col-span-4">
                         <Input
                           ref={(el) => {
                             lotRefs.current[line.uid] = el;
@@ -2099,7 +2151,7 @@ export const Invoices: React.FC = () => {
                         />
                       </div>
 
-                      <div className="md:col-span-3 space-y-1.5">
+                      <div className="md:col-span-8 space-y-1.5">
                         <Input
                           ref={(el) => {
                             expiryRefs.current[line.uid] = el;
@@ -2150,7 +2202,10 @@ export const Invoices: React.FC = () => {
                         </div>
                       </div>
 
-                      <div className="md:col-span-1">
+                    </div>
+
+                    <div className="grid grid-cols-1 md:grid-cols-12 gap-3 items-end">
+                      <div className="md:col-span-3">
                         <QuantityInput
                           ref={(el) => {
                             qtyRefs.current[line.uid] = el;
@@ -2178,7 +2233,7 @@ export const Invoices: React.FC = () => {
                         />
                       </div>
 
-                      <div className="md:col-span-2">
+                      <div className="md:col-span-4">
                         <MoneyInput
                           ref={(el) => {
                             priceRefs.current[line.uid] = el;
@@ -2202,7 +2257,7 @@ export const Invoices: React.FC = () => {
                         />
                       </div>
 
-                      <div className="md:col-span-1">
+                      <div className="md:col-span-4">
                         <MoneyInput
                           ref={(el) => {
                             discountRefs.current[line.uid] = el;
@@ -2271,39 +2326,67 @@ export const Invoices: React.FC = () => {
               })}
             </div>
           )}
+
+          <KeyboardHintBar
+            hints={
+              formKind === 'sale'
+                ? [
+                    { keys: 'Enter', label: 'الحقل التالي / سطر جديد' },
+                    { keys: 'Ctrl + Enter', label: 'حفظ الفاتورة' },
+                  ]
+                : [
+                    { keys: 'Enter', label: 'الوجبة ← الصلاحية ← الكمية ← السعر' },
+                    { keys: 'Ctrl + Enter', label: 'حفظ الفاتورة' },
+                  ]
+            }
+          />
         </section>
 
-        {/* Section 3: Collapsible Discount & Notes ("خيارات إضافية") */}
-        <section className="clinical-card p-5 space-y-3">
-          <button
-            type="button"
-            onClick={() => setNotesExtraOpen((v) => !v)}
-            aria-expanded={notesExtraOpen}
-            className="inline-flex items-center gap-1.5 text-[14px] font-semibold text-[var(--color-primary-strong)] hover:underline cursor-pointer min-h-[36px] clinical-focus rounded px-1"
-          >
-            {notesExtraOpen ? (
-              <ChevronUp className="w-4 h-4" strokeWidth={1.75} />
-            ) : (
-              <ChevronDown className="w-4 h-4" strokeWidth={1.75} />
-            )}
-            <span>
-              خيارات إضافية (خصم إضافي أو ملاحظات)
-              {formDiscount > 0 ? ` · خصم ${formatIqd(formDiscount)}` : ''}
-            </span>
-          </button>
+        {/* Section 3: Unified Collapsible Extra Options ("خيارات إضافية") */}
+        <CollapsibleOptions
+          title="خيارات إضافية"
+          summary={`التاريخ: ${formDate}${formDiscount > 0 ? ` · خصم ${formatIqd(formDiscount)}` : ''}${
+            formNotes.trim() ? ' · ملاحظات مضافة' : ''
+          }`}
+          defaultOpen={notesExtraOpen || headerExtraOpen}
+          badgeCount={(formDiscount > 0 ? 1 : 0) + (formNotes.trim() ? 1 : 0) + (formDueDate ? 1 : 0)}
+        >
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <MoneyInput
+              label={AR_STRINGS.invoices.invoiceDiscount}
+              placeholder="مثال: 5,000"
+              value={formDiscount}
+              onChangeValue={(val) => {
+                setFormDiscount(val);
+                setIsDirty(true);
+              }}
+            />
 
-          {notesExtraOpen && (
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-2 border-t border-[var(--color-line)]">
-              <MoneyInput
-                label={AR_STRINGS.invoices.invoiceDiscount}
-                placeholder="مثال: 5,000"
-                value={formDiscount}
-                onChangeValue={(val) => {
-                  setFormDiscount(val);
+            <Input
+              label="تاريخ الفاتورة"
+              type="date"
+              value={formDate}
+              onChange={(e) => {
+                setFormDate(e.target.value);
+                setIsDirty(true);
+              }}
+              required
+            />
+
+            {formKind === 'purchase' && formTotals.remaining > 0 && (
+              <Input
+                label="تاريخ استحقاق السداد للمورد (اختياري)"
+                type="date"
+                value={formDueDate}
+                onChange={(e) => {
+                  setFormDueDate(e.target.value);
                   setIsDirty(true);
                 }}
+                helperText="لإصدار تنبيه تلقائي في مركز الإشعارات قبل الموعد."
               />
+            )}
 
+            <div className={formKind === 'purchase' && formTotals.remaining > 0 ? '' : 'md:col-span-2'}>
               <Input
                 label={AR_STRINGS.invoices.notes}
                 placeholder="ملاحظات التسليم أو رقم أمر التجهيز..."
@@ -2314,8 +2397,8 @@ export const Invoices: React.FC = () => {
                 }}
               />
             </div>
-          )}
-        </section>
+          </div>
+        </CollapsibleOptions>
 
         {/* Soft Safety Warnings (never hard-block once user confirms) */}
         {activeSoftWarnings.length > 0 && (
@@ -2348,69 +2431,101 @@ export const Invoices: React.FC = () => {
           </div>
         )}
 
-        {/* Live Consequence Box directly above Save */}
-        <ConsequenceBox consequence={activeConsequence} />
-
-        {/* Bottom Summary Bar (sticky on desktop, natural flow on mobile so fields remain unobstructed) */}
-        <div className="md:sticky md:bottom-0 z-20 rounded-[var(--radius-card)] bg-[var(--color-surface)] border border-[var(--color-primary)]/40 shadow-[0_-6px_24px_rgba(20,50,59,0.08)] p-4 sm:p-5">
-          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-            <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 sm:gap-5 text-right flex-1">
-              <div>
-                <span className="text-[14px] text-[var(--color-muted)] block">المجموع الفرعي</span>
-                <MoneyText amount={formTotals.grossLines} size="md" />
-              </div>
-              <div>
-                <span className="text-[14px] text-[var(--color-muted)] block">الخصم</span>
-                <MoneyText amount={formTotals.totalDiscount} size="md" tone="muted" />
-              </div>
-              <div className="col-span-2 sm:col-span-1">
-                <span className="text-[14px] font-semibold text-[var(--color-primary-strong)] block">
-                  الإجمالي النهائي
-                </span>
-                <MoneyText
-                  amount={formTotals.netTotal}
-                  size={isCashier ? 'xl' : 'lg'}
-                  tone="primary"
-                />
-              </div>
-              <div>
-                <span className="text-[14px] text-[var(--color-muted)] block">المدفوع</span>
-                <MoneyText amount={formTotals.paid} size="md" tone="success" />
-              </div>
-              <div>
-                <span className="text-[14px] text-[var(--color-muted)] block">المتبقي</span>
-                <MoneyText
-                  amount={formTotals.remaining}
-                  size="md"
-                  tone={formTotals.remaining > 0 ? 'warning' : 'muted'}
-                />
-              </div>
-            </div>
-
-            <div className="flex flex-wrap items-center justify-end gap-2.5 shrink-0">
-              <Button
-                type="button"
-                variant="ghost"
-                onClick={handleRequestLeaveForm}
-                disabled={submitting}
-              >
-                رجوع
-              </Button>
-              <Button
-                type="button"
-                variant="secondary"
-                onClick={() => handleSaveInvoice(true)}
-                isLoading={submitting}
-                leftIcon={<Printer className="w-5 h-5" strokeWidth={1.75} />}
-              >
-                حفظ وطباعة
-              </Button>
-              <Button type="submit" variant="primary" isLoading={submitting}>
-                حفظ الفاتورة
-              </Button>
-            </div>
           </div>
+
+          {/* End side (Left in RTL): Sticky Summary Panel */}
+          <aside className="xl:col-span-4 xl:sticky xl:top-20 space-y-4">
+            <SectionCard
+              title="ملخص الفاتورة"
+              description={formKind === 'sale' ? 'حساب فوري قبل الحفظ والاعتماد' : 'إجمالي المشتريات والسداد'}
+              contentClassName="space-y-4"
+            >
+              <div className="space-y-2.5 text-[15px]">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-muted">المجموع الفرعي</span>
+                  <MoneyText amount={formTotals.grossLines} size="md" />
+                </div>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-muted">الخصم</span>
+                  <MoneyText amount={formTotals.totalDiscount} size="md" tone="muted" />
+                </div>
+                <div className="pt-3 border-t border-line flex items-baseline justify-between gap-2">
+                  <span className="font-bold text-primary-strong">الإجمالي النهائي</span>
+                  <MoneyText
+                    amount={formTotals.netTotal}
+                    size={isCashier ? 'xl' : 'lg'}
+                    tone="primary"
+                  />
+                </div>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-muted">المدفوع</span>
+                  <MoneyText amount={formTotals.paid} size="md" tone="success" />
+                </div>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-muted">المتبقي</span>
+                  <MoneyText
+                    amount={formTotals.remaining}
+                    size="md"
+                    tone={formTotals.remaining > 0 ? 'warning' : 'muted'}
+                  />
+                </div>
+              </div>
+
+              <div className="hidden xl:flex flex-col gap-2 pt-3 border-t border-line">
+                <Button type="submit" variant="primary" isLoading={submitting} className="w-full justify-center">
+                  حفظ الفاتورة
+                </Button>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  onClick={() => handleSaveInvoice(true)}
+                  isLoading={submitting}
+                  className="w-full justify-center"
+                  leftIcon={<Printer className="w-4 h-4" strokeWidth={1.75} />}
+                >
+                  حفظ وطباعة
+                </Button>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  onClick={handleRequestLeaveForm}
+                  disabled={submitting}
+                  className="w-full justify-center"
+                >
+                  رجوع
+                </Button>
+              </div>
+            </SectionCard>
+
+            {/* Live Consequence Box */}
+            <ConsequenceBox consequence={activeConsequence} />
+          </aside>
         </div>
+
+        {/* StickyActionBar on phones & tablets */}
+        <StickyActionBar
+          className="xl:hidden"
+          summary={
+            <div className="flex items-baseline gap-2">
+              <span className="text-[13px] font-semibold text-muted">الإجمالي:</span>
+              <MoneyText amount={formTotals.netTotal} size="lg" tone="primary" />
+            </div>
+          }
+        >
+          <Button
+            type="button"
+            variant="secondary"
+            size="sm"
+            onClick={() => handleSaveInvoice(true)}
+            isLoading={submitting}
+            leftIcon={<Printer className="w-4 h-4" strokeWidth={1.75} />}
+          >
+            طباعة
+          </Button>
+          <Button type="submit" variant="primary" size="sm" isLoading={submitting}>
+            حفظ الفاتورة
+          </Button>
+        </StickyActionBar>
       </form>
     );
   };
@@ -2425,9 +2540,15 @@ export const Invoices: React.FC = () => {
     const detailTabs: TabItem[] = [
       {
         key: 'lines',
-        label: 'بنود الفاتورة',
+        label: 'البنود',
         icon: <FileText className="w-5 h-5" strokeWidth={1.75} />,
         count: selectedInvoice.lines.length,
+      },
+      {
+        key: 'payments',
+        label: 'الدفعات',
+        icon: <Banknote className="w-5 h-5" strokeWidth={1.75} />,
+        count: planForInvoice ? planForInvoice.items.length : selectedInvoice.paid > 0 ? 1 : 0,
       },
       ...(showJournalTab
         ? [
@@ -2439,6 +2560,11 @@ export const Invoices: React.FC = () => {
             },
           ]
         : []),
+      {
+        key: 'history',
+        label: 'السجل',
+        icon: <History className="w-5 h-5" strokeWidth={1.75} />,
+      },
     ];
 
     return (
@@ -2636,8 +2762,53 @@ export const Invoices: React.FC = () => {
         <Tabs
           tabs={detailTabs}
           activeKey={detailTab}
-          onChange={(k) => setDetailTab(k as 'lines' | 'journal')}
+          onChange={(k) => setDetailTab(k as 'lines' | 'payments' | 'journal' | 'history')}
         />
+
+        {detailTab === 'payments' && (
+          <SectionCard
+            title="ملخص الدفعات والتحصيل"
+            description="تفاصيل المبالغ المسددة والمتبقية على هذه الفاتورة"
+            contentClassName="space-y-4"
+          >
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+              <div className="p-4 rounded-[var(--radius-control)] bg-surface-subtle border border-line">
+                <span className="text-[13px] text-muted block">صافي الفاتورة</span>
+                <MoneyText amount={selectedInvoice.total} size="lg" />
+              </div>
+              <div className="p-4 rounded-[var(--radius-control)] bg-success-bg/50 border border-success-border">
+                <span className="text-[13px] text-success-ink block">المبلغ المسدد</span>
+                <MoneyText amount={selectedInvoice.paid} size="lg" tone="success" />
+              </div>
+              <div className="p-4 rounded-[var(--radius-control)] bg-surface-subtle border border-line">
+                <span className="text-[13px] text-muted block">المبلغ المتبقي</span>
+                <MoneyText
+                  amount={remaining}
+                  size="lg"
+                  tone={remaining > 0 && selectedInvoice.status !== 'void' ? 'warning' : 'muted'}
+                />
+              </div>
+            </div>
+            <div className="text-[14px] text-muted border-t border-line pt-3">
+              طريقة الدفع المعتمدة:{' '}
+              <strong className="text-ink">
+                {selectedInvoice.paymentMethod === 'cash'
+                  ? 'نقداً (الصندوق)'
+                  : selectedInvoice.paymentMethod === 'transfer'
+                  ? 'تحويل مصرفي'
+                  : 'آجل (على الحساب)'}
+              </strong>
+              {selectedInvoice.paid === 0 && !planForInvoice && (
+                <span className="block mt-1">لم تُسجل دفعات نقدية أو مصرفية على هذه الفاتورة بعد.</span>
+              )}
+              {planForInvoice && (
+                <span className="block mt-1">
+                  مرتبطة بخطة تقسيط ({planForInvoice.items.length} أقساط) — الجدول الكامل معروض أدناه.
+                </span>
+              )}
+            </div>
+          </SectionCard>
+        )}
 
         {detailTab === 'lines' && (
           <div className="bg-[var(--color-surface)] border border-[var(--color-line)] rounded-[var(--radius-card)] overflow-hidden">
@@ -2780,6 +2951,67 @@ export const Invoices: React.FC = () => {
           </div>
         )}
 
+        {/* History Tab */}
+        {detailTab === 'history' && (
+          <SectionCard
+            title="سجل الفاتورة"
+            description="الخط الزمني للإنشاء والتحصيل والملاحظات المرتبطة بهذه الفاتورة"
+          >
+            <ol className="divide-y divide-[var(--color-line)] text-[14px]">
+              <li className="py-3 flex items-start justify-between gap-3">
+                <div>
+                  <p className="font-semibold text-[var(--color-ink)]">تم إنشاء واعتماد الفاتورة</p>
+                  <p className="text-[13px] text-[var(--color-muted)] mt-0.5">
+                    بواسطة {selectedInvoice.createdByName || user?.name || 'مستخدم النظام'}
+                  </p>
+                </div>
+                <span className="text-[13px] text-[var(--color-muted)] num-tabular whitespace-nowrap">
+                  {new Date(selectedInvoice.date).toLocaleDateString('ar-IQ')}
+                </span>
+              </li>
+              {selectedInvoice.paid > 0 && (
+                <li className="py-3 flex items-start justify-between gap-3">
+                  <div>
+                    <p className="font-semibold text-[var(--color-ink)]">دفعات مسجلة</p>
+                    <p className="text-[13px] text-[var(--color-muted)] mt-0.5">
+                      طريقة الدفع:{' '}
+                      {selectedInvoice.paymentMethod === 'cash'
+                        ? 'نقدي'
+                        : selectedInvoice.paymentMethod === 'transfer'
+                        ? 'تحويل مصرفي'
+                        : 'آجل'}
+                    </p>
+                  </div>
+                  <MoneyText amount={selectedInvoice.paid} size="sm" tone="success" />
+                </li>
+              )}
+              {selectedInvoice.notes && (
+                <li className="py-3">
+                  <p className="font-semibold text-[var(--color-ink)]">ملاحظات</p>
+                  <p className="text-[13px] text-[var(--color-muted)] mt-0.5">
+                    {selectedInvoice.notes}
+                  </p>
+                </li>
+              )}
+              {selectedInvoice.status === 'void' && (
+                <li className="py-3 flex items-start justify-between gap-3">
+                  <div>
+                    <p className="font-semibold text-[var(--color-danger-ink)]">تم إلغاء الفاتورة</p>
+                    <p className="text-[13px] text-[var(--color-muted)] mt-0.5">
+                      السبب: {selectedInvoice.voidReason || 'إلغاء معتمد'}
+                    </p>
+                  </div>
+                  {selectedInvoice.voidedAt && (
+                    <span className="text-[13px] text-[var(--color-muted)] num-tabular whitespace-nowrap">
+                      {new Date(selectedInvoice.voidedAt).toLocaleDateString('ar-IQ')}
+                    </span>
+                  )}
+                </li>
+              )}
+            </ol>
+          </SectionCard>
+        )}
+
         {/* Installment Plan Schedule (Customer Sale Invoices — NO CHEQUES) */}
         {canViewAccounting && planForInvoice && (
           <section className="space-y-3">
@@ -2911,28 +3143,26 @@ export const Invoices: React.FC = () => {
 
         {/* Visually Separated Danger Zone for Void Action */}
         {!isCashier && !isReadOnly && selectedInvoice.status !== 'void' && (
-          <section className="p-5 rounded-[var(--radius-card)] border border-[var(--color-danger-border)] bg-[var(--color-danger-bg)]/40 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-            <div className="space-y-1">
-              <h2 className="text-[16px] font-semibold text-[var(--color-danger-ink)]">
-                إجراء حساس: إلغاء الفاتورة
-              </h2>
-              <p className="text-[14px] text-[var(--color-ink)] clinical-prose">
-                {isSimple
-                  ? 'يؤدي إلغاء الفاتورة إلى إرجاع الكميات إلى المستودع وعكس المبلغ في الصندوق وحساب الزبون مع بقاء السجل ظاهراً.'
-                  : 'يؤدي إلغاء الفاتورة إلى إنشاء قيد عكسي وإرجاع الكميات إلى المستودع مع بقاء السجل ظاهراً.'}
-              </p>
-            </div>
-            <Button
-              variant="danger"
-              onClick={() => {
-                setVoidReason('');
-                setInvoiceToVoid(selectedInvoice);
-              }}
-              leftIcon={<Ban className="w-5 h-5" strokeWidth={1.75} />}
-            >
-              إلغاء الفاتورة
-            </Button>
-          </section>
+          <DangerZoneCard
+            title="إجراء حساس: إلغاء الفاتورة"
+            description={
+              isSimple
+                ? 'يؤدي إلغاء الفاتورة إلى إرجاع الكميات إلى المستودع وعكس المبلغ في الصندوق وحساب الزبون مع بقاء السجل ظاهراً.'
+                : 'يؤدي إلغاء الفاتورة إلى إنشاء قيد عكسي وإرجاع الكميات إلى المستودع مع بقاء السجل ظاهراً.'
+            }
+            action={
+              <Button
+                variant="danger"
+                onClick={() => {
+                  setVoidReason('');
+                  setInvoiceToVoid(selectedInvoice);
+                }}
+                leftIcon={<Ban className="w-5 h-5" strokeWidth={1.75} />}
+              >
+                إلغاء الفاتورة
+              </Button>
+            }
+          />
         )}
       </div>
     );
@@ -2946,34 +3176,30 @@ export const Invoices: React.FC = () => {
         renderDetailView()
       ) : (
         <>
-          {/* List Header */}
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-[var(--color-line)]">
-            <div>
-              <h1 className="clinical-heading-1">{AR_STRINGS.invoices.title}</h1>
-              <p className="text-[14px] text-[var(--color-muted)] mt-1 clinical-prose">
-                {AR_STRINGS.invoices.subtitle}
-              </p>
-            </div>
-
-            {!isReadOnly && (
-              <div className="flex flex-wrap items-center gap-2">
-                {activeTab === 'purchases' && !isCashier ? (
-                  <>
-                    <Button
-                      variant="secondary"
-                      onClick={() => setShowScannerModal(true)}
-                      leftIcon={<Camera className="w-5 h-5" strokeWidth={1.75} />}
-                    >
-                      {AR_STRINGS.scanner.openButton}
-                    </Button>
-                    <Button
-                      variant="primary"
-                      onClick={() => initNewForm('purchase')}
-                      leftIcon={<Plus className="w-5 h-5" strokeWidth={1.75} />}
-                    >
-                      {AR_STRINGS.invoices.newPurchaseInvoice}
-                    </Button>
-                  </>
+          <PageHeader
+            title={AR_STRINGS.invoices.title}
+            summary={AR_STRINGS.invoices.subtitle}
+            secondaryActions={
+              !isReadOnly && activeTab === 'purchases' && !isCashier ? (
+                <Button
+                  variant="secondary"
+                  onClick={() => setShowScannerModal(true)}
+                  leftIcon={<Camera className="w-4 h-4" strokeWidth={1.75} />}
+                >
+                  {AR_STRINGS.scanner.openButton}
+                </Button>
+              ) : undefined
+            }
+            primaryAction={
+              !isReadOnly ? (
+                activeTab === 'purchases' && !isCashier ? (
+                  <Button
+                    variant="primary"
+                    onClick={() => initNewForm('purchase')}
+                    leftIcon={<Plus className="w-5 h-5" strokeWidth={1.75} />}
+                  >
+                    {AR_STRINGS.invoices.newPurchaseInvoice}
+                  </Button>
                 ) : (
                   <Button
                     variant="primary"
@@ -2982,10 +3208,10 @@ export const Invoices: React.FC = () => {
                   >
                     {AR_STRINGS.invoices.newSaleInvoice}
                   </Button>
-                )}
-              </div>
-            )}
-          </div>
+                )
+              ) : undefined
+            }
+          />
 
           {!isCashier && (
             <Tabs
@@ -3214,6 +3440,9 @@ export const Invoices: React.FC = () => {
               keyExtractor={(item) => item.id}
               exportFileName={`invoices_${activeTab}`}
               dateAccessor={(item) => item.date}
+              groupByDate={(item) => item.date}
+              columnPickerKey={`invoices_${activeTab}`}
+              hideEmptyColumns
               filterOptions={[
                 { label: 'معتمدة', value: 'posted' },
                 { label: 'غير مسددة', value: 'unpaid' },
@@ -3221,6 +3450,7 @@ export const Invoices: React.FC = () => {
               ]}
               filterValue={statusFilter}
               onFilterChange={setStatusFilter}
+              primaryRowAction={getPrimaryRowAction}
               rowActions={getRowActions}
               previewTitle={(item) => `فاتورة ${item.number}`}
               previewSubtitle={(item) =>
@@ -3390,7 +3620,7 @@ export const Invoices: React.FC = () => {
         </div>
       </ConfirmDialog>
 
-      {/* Official Print Preview Modal (A4 RTL #printable-section unchanged) */}
+      {/* Official Print Preview Modal (renders InvoicePrint; prints via #print-root) */}
       <Modal
         isOpen={isPrintModalOpen}
         onClose={() => {
@@ -3400,197 +3630,72 @@ export const Invoices: React.FC = () => {
         title="معاينة طباعة الفاتورة (RTL)"
         maxWidth="xl"
       >
-        {invoiceToPrint && (
-          <div className="space-y-4">
-            <div className="flex items-center justify-between p-3 bg-[var(--color-primary-soft)] border border-[var(--color-primary)] rounded-[var(--radius-control)] text-[14px] text-[var(--color-primary-strong)]">
-              <span>فاتورة رسمية منسقة للطباعة باللغة العربية A4.</span>
-              <Button
-                variant="primary"
-                size="sm"
-                onClick={() => window.print()}
-                leftIcon={<Printer className="w-5 h-5" strokeWidth={1.75} />}
-              >
-                طباعة الآن
-              </Button>
-            </div>
-
-            <div
-              id="printable-section"
-              className="p-8 bg-white border border-[var(--color-line)] rounded-[var(--radius-control)] text-[var(--color-ink)] space-y-6"
-              dir="rtl"
-              lang="ar"
-            >
-              <div className="flex items-center justify-between border-b-2 border-[var(--color-ink)] pb-4">
-                <div>
-                  <h1 className="text-[20px] font-bold text-[var(--color-ink)]">
-                    {office?.name || 'مكتب المستلزمات الطبية'}
-                  </h1>
-                  <p className="text-[14px] text-[var(--color-muted)] mt-1">
-                    الجمهورية العراقية - {office?.city || 'بغداد'} | هاتف:{' '}
-                    <span className="num-tabular">{office?.phone || '07701234567'}</span>
-                  </p>
-                </div>
-                <div className="text-left text-[14px]">
-                  <div className="font-bold text-[var(--color-ink)]">
-                    {invoiceToPrint.kind === 'sale' ? 'فاتورة بيع' : 'فاتورة شراء'}
-                  </div>
-                  <div className="font-bold text-[var(--color-primary-strong)] mt-0.5 num-tabular">
-                    رقم: {invoiceToPrint.number}
-                  </div>
-                  <div className="text-[var(--color-muted)] mt-0.5 num-tabular">
-                    التاريخ: {new Date(invoiceToPrint.date).toLocaleDateString('ar-IQ')}
-                  </div>
-                </div>
+        {invoiceToPrint && (() => {
+          const printDoc = (
+            <InvoicePrint
+              office={office}
+              kind={invoiceToPrint.kind}
+              number={invoiceToPrint.number}
+              date={invoiceToPrint.date}
+              status={invoiceToPrint.status}
+              partyName={getPartyName(invoiceToPrint.partyId)}
+              paymentMethod={invoiceToPrint.paymentMethod}
+              lines={invoiceToPrint.lines.map((l) => ({
+                productName: products.find((p) => p.id === l.productId)?.name || l.productId,
+                quantity: l.quantity,
+                unitPrice: l.unitPrice,
+                total: l.total,
+              }))}
+              discount={invoiceToPrint.discount || 0}
+              total={invoiceToPrint.total}
+              notes={invoiceToPrint.notes}
+              createdByName={user?.name}
+              qrToken={invoiceToPrint.qrToken}
+              qrOrigin={typeof window !== 'undefined' ? window.location.origin : ''}
+            />
+          );
+          const triggerPrint = () => {
+            void print(printDoc, {
+              title: `${invoiceToPrint.kind === 'sale' ? 'فاتورة بيع' : 'فاتورة شراء'} - ${invoiceToPrint.number}`,
+            });
+          };
+          return (
+            <div className="space-y-4">
+              <div className="flex items-center justify-between p-3 bg-[var(--color-primary-soft)] border border-[var(--color-primary)] rounded-[var(--radius-control)] text-[14px] text-[var(--color-primary-strong)]">
+                <span>فاتورة رسمية منسقة للطباعة باللغة العربية A4.</span>
+                <Button
+                  variant="primary"
+                  size="sm"
+                  onClick={triggerPrint}
+                  leftIcon={<Printer className="w-5 h-5" strokeWidth={1.75} />}
+                >
+                  طباعة الآن
+                </Button>
               </div>
 
-              {invoiceToPrint.status === 'void' && (
-                <div className="p-3 bg-[var(--color-danger-bg)] border border-[var(--color-danger-border)] text-[var(--color-danger-ink)] font-bold text-center text-[15px] rounded-[var(--radius-control)]">
-                  *** فاتورة ملغاة محاسبياً ***
-                </div>
-              )}
+              {printDoc}
 
-              <div className="grid grid-cols-2 gap-4 p-3 bg-[var(--color-surface-subtle)] border border-[var(--color-line)] rounded-[var(--radius-control)] text-[14px]">
-                <div>
-                  <span className="text-[var(--color-muted)] block">
-                    {invoiceToPrint.kind === 'sale' ? 'العميل / المشتري:' : 'المورد:'}
-                  </span>
-                  <span className="font-bold text-[var(--color-ink)]">
-                    {getPartyName(invoiceToPrint.partyId)}
-                  </span>
-                </div>
-                <div>
-                  <span className="text-[var(--color-muted)] block">طريقة السداد:</span>
-                  <span className="font-bold text-[var(--color-ink)]">
-                    {invoiceToPrint.paymentMethod === 'cash'
-                      ? 'نقدي'
-                      : invoiceToPrint.paymentMethod === 'transfer'
-                      ? 'تحويل مصرفي'
-                      : 'آجل'}
-                  </span>
-                </div>
-              </div>
-
-              <table className="w-full text-right text-[14px] border border-[var(--color-line)]">
-                <thead className="bg-[var(--color-surface-subtle)] border-b border-[var(--color-line)] font-bold">
-                  <tr>
-                    <th scope="col" className="p-2.5 border-l border-[var(--color-line)]">
-                      ت
-                    </th>
-                    <th scope="col" className="p-2.5 border-l border-[var(--color-line)]">
-                      المادة الطبية
-                    </th>
-                    <th scope="col" className="p-2.5 border-l border-[var(--color-line)] text-center">
-                      الكمية
-                    </th>
-                    <th scope="col" className="p-2.5 border-l border-[var(--color-line)] text-left">
-                      سعر الوحدة (د.ع)
-                    </th>
-                    <th scope="col" className="p-2.5 text-left">
-                      المجموع (د.ع)
-                    </th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[var(--color-line)]">
-                  {invoiceToPrint.lines.map((l, idx) => (
-                    <tr key={idx}>
-                      <td className="p-2.5 border-l border-[var(--color-line)] text-center num-tabular">
-                        {idx + 1}
-                      </td>
-                      <td className="p-2.5 border-l border-[var(--color-line)] font-medium">
-                        {products.find((p) => p.id === l.productId)?.name || l.productId}
-                      </td>
-                      <td className="p-2.5 border-l border-[var(--color-line)] text-center num-tabular">
-                        {l.quantity}
-                      </td>
-                      <td className="p-2.5 border-l border-[var(--color-line)] text-left num-tabular">
-                        {formatWesternInt(l.unitPrice)}
-                      </td>
-                      <td className="p-2.5 text-left font-bold num-tabular">
-                        {formatWesternInt(l.total)}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-
-              <div className="flex flex-col sm:flex-row justify-between items-start gap-4 pt-2">
-                <div className="text-[14px] text-[var(--color-muted)] max-w-sm">
-                  {invoiceToPrint.notes && (
-                    <p className="bg-[var(--color-surface-subtle)] p-2.5 rounded-[var(--radius-control)] border border-[var(--color-line)]">
-                      <strong>ملاحظات:</strong> {invoiceToPrint.notes}
-                    </p>
-                  )}
-                </div>
-
-                <div className="w-full sm:w-64 space-y-1.5 text-[14px] border border-[var(--color-line)] p-3 rounded-[var(--radius-control)] bg-[var(--color-surface-subtle)]">
-                  <div className="flex justify-between text-[var(--color-ink)]">
-                    <span>المجموع الفرعي:</span>
-                    <span className="num-tabular">
-                      {formatWesternInt(invoiceToPrint.total + (invoiceToPrint.discount || 0))} د.ع
-                    </span>
-                  </div>
-                  {invoiceToPrint.discount > 0 && (
-                    <div className="flex justify-between text-[var(--color-danger-ink)]">
-                      <span>خصم الفاتورة:</span>
-                      <span className="num-tabular">
-                        - {formatWesternInt(invoiceToPrint.discount)} د.ع
-                      </span>
-                    </div>
-                  )}
-                  <div className="flex justify-between text-[var(--color-ink)] font-bold text-[15px] border-t border-[var(--color-line)] pt-1.5">
-                    <span>الصافي الإجمالي:</span>
-                    <span className="num-tabular">
-                      {formatWesternInt(invoiceToPrint.total)} د.ع
-                    </span>
-                  </div>
-                </div>
-              </div>
-
-              <div className="pt-6 border-t border-[var(--color-line)] flex flex-wrap items-center justify-between gap-4 text-[14px] text-[var(--color-muted)]">
-                <div className="space-y-1">
-                  <div>منظم الفاتورة: {user?.name}</div>
-                  <div>توقيع المستلم: ___________________</div>
-                  <div>ختم المكتب: ___________________</div>
-                </div>
-                {invoiceToPrint.qrToken && (
-                  <div className="flex items-center gap-3">
-                    <div className="text-left">
-                      <div className="text-[13px] font-semibold text-[var(--color-ink)]">
-                        التحقق الإلكتروني (QR)
-                      </div>
-                      <div className="text-[11px] text-[var(--color-muted)] num-tabular">
-                        /verify/{invoiceToPrint.qrToken}
-                      </div>
-                    </div>
-                    <QrCodeSvg
-                      value={`${typeof window !== 'undefined' ? window.location.origin : ''}/verify/${invoiceToPrint.qrToken}`}
-                      size={84}
-                    />
-                  </div>
-                )}
+              <div className="flex justify-end gap-3 pt-2">
+                <Button
+                  variant="secondary"
+                  onClick={() => {
+                    setIsPrintModalOpen(false);
+                    setInvoiceToPrint(null);
+                  }}
+                >
+                  {AR_STRINGS.common.back}
+                </Button>
+                <Button
+                  variant="primary"
+                  onClick={triggerPrint}
+                  leftIcon={<Printer className="w-5 h-5" strokeWidth={1.75} />}
+                >
+                  طباعة الفاتورة
+                </Button>
               </div>
             </div>
-
-            <div className="flex justify-end gap-3 pt-2">
-              <Button
-                variant="secondary"
-                onClick={() => {
-                  setIsPrintModalOpen(false);
-                  setInvoiceToPrint(null);
-                }}
-              >
-                {AR_STRINGS.common.back}
-              </Button>
-              <Button
-                variant="primary"
-                onClick={() => window.print()}
-                leftIcon={<Printer className="w-5 h-5" strokeWidth={1.75} />}
-              >
-                طباعة الفاتورة
-              </Button>
-            </div>
-          </div>
-        )}
+          );
+        })()}
       </Modal>
 
       {/* Create Installment Plan Modal (NO CHEQUES) */}

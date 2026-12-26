@@ -3,6 +3,7 @@
  * Persistent bounded log of unexpected runtime/UI/API errors (sanitized, never stores secrets or tokens).
  */
 import { sanitizePlainText, toSafeArabicErrorMessage } from '../domain/security';
+import { secureRandomId } from '../utils/random';
 
 export interface UnexpectedErrorEntry {
   id: string;
@@ -76,7 +77,7 @@ export const unexpectedErrorLog = {
     );
 
     const entry: UnexpectedErrorEntry = {
-      id: `uerr_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      id: secureRandomId('uerr', '', 6),
       source: params.source,
       code: sanitizePlainText(params.code || 'UNEXPECTED_ERROR', 48),
       messageArabic: toSafeArabicErrorMessage(params.error),

@@ -21,7 +21,6 @@ interface AuthContextValue {
     twoFactorCode?: string
   ) => Promise<{ requiresTwoFactor?: boolean; user?: User }>;
   logout: () => Promise<void>;
-  switchDemoUser: (targetUserId: string) => Promise<User>;
   refreshAuth: () => Promise<void>;
 }
 
@@ -110,23 +109,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     return res;
   };
 
-  const switchDemoUser = async (targetUserId: string) => {
-    setSessionExpiredNotice(null);
-    const switched = await services.switchDemoUser(targetUserId);
-    setUser(switched);
-    if (switched.officeId) {
-      try {
-        const off = await services.getOffice(switched, switched.officeId);
-        setOffice(off);
-      } catch {
-        setOffice(null);
-      }
-    } else {
-      setOffice(null);
-    }
-    return switched;
-  };
-
   return (
     <AuthContext.Provider
       value={{
@@ -137,7 +119,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         clearSessionExpiredNotice: () => setSessionExpiredNotice(null),
         login,
         logout,
-        switchDemoUser,
         refreshAuth,
       }}
     >

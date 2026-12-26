@@ -11,6 +11,7 @@ import {
   OfflineSalePayload,
   OfflineStockCountPayload,
 } from './types';
+import { secureRandomUuid } from '../utils/random';
 
 export const ALLOWED_OFFLINE_KINDS: readonly OfflineOpKind[] = ['sale', 'stock_count'];
 
@@ -30,11 +31,7 @@ export const OFFLINE_CONFLICT_ERROR_CODES = new Set<string>([
 ]);
 
 export function generateClientOpId(prefix = 'op'): string {
-  const cryptoObj = typeof globalThis !== 'undefined' ? (globalThis as any).crypto : undefined;
-  if (cryptoObj && typeof cryptoObj.randomUUID === 'function') {
-    return `${prefix}_${cryptoObj.randomUUID()}`;
-  }
-  return `${prefix}_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
+  return `${prefix}_${secureRandomUuid()}`;
 }
 
 export function createQueuedSaleOp(params: {

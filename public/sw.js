@@ -3,11 +3,15 @@
  * Caches the application shell and static assets for resilient offline operation.
  * API calls (/api/*) bypass the cache and are handled directly by the network/app layer.
  */
-const CACHE_NAME = 'iq-med-supplies-shell-v2';
+const CACHE_NAME = 'iq-med-supplies-shell-v3';
 const PRECACHE_ASSETS = [
   '/',
   '/index.html',
   '/manifest.json',
+  '/icon.svg',
+  '/pwa-192x192.png',
+  '/pwa-512x512.png',
+  '/apple-touch-icon.png',
 ];
 
 self.addEventListener('install', (event) => {

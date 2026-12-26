@@ -30,17 +30,21 @@ import { Account, ClosingKind, ClosingRecord, JournalEntry, Party } from '../../
 import { ProfitAndLossResult, TrialBalanceResult } from '../../domain/accounting';
 import { services } from '../../services';
 import { useAuth } from '../context/AuthContext';
+import { useNavigationIntent } from '../context/NavigationIntentContext';
 import { useToast } from '../context/ToastContext';
 import { useUiMode } from '../context/UiModeContext';
 import { AR_STRINGS } from '../strings/ar';
 import { exportToCsv } from '../utils/exportCsv';
 import { MoneyText, formatWesternInt } from '../utils/formatMoney';
 import { Button } from '../components/Button';
+import { CollapsibleOptions } from '../components/CollapsibleOptions';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { Column, DataTable } from '../components/DataTable';
 import { EmptyState } from '../components/EmptyState';
 import { Input } from '../components/Input';
 import { Modal } from '../components/Modal';
+import { PageHeader } from '../components/PageHeader';
+import { InlineErrorCard } from '../components/PageStateCards';
 import { SegmentedControl } from '../components/SegmentedControl';
 import { Select } from '../components/Select';
 import { TableSkeleton } from '../components/Skeletons';
@@ -58,13 +62,41 @@ type AccountingTab =
   | 'statements'
   | 'closing';
 
+import {
+  ClosingReportPrint,
+  ProfitLossPrint,
+  StatementPrint,
+  TrialBalancePrint,
+  usePrint,
+} from '../print';
+
 export const Accounting: React.FC = () => {
   const { user, office } = useAuth();
-  const { mode, term } = useUiMode();
+  const { print } = usePrint();
+  const { mode, term, setMode } = useUiMode();
+  const { intent, consumeIntent } = useNavigationIntent();
   const { showToast } = useToast();
   const isReadOnly = user?.role === 'external_accountant';
 
   const [activeTab, setActiveTab] = useState<AccountingTab>('journal');
+
+  useEffect(() => {
+    if (!intent || intent.target !== 'accounting') return;
+    const consumed = consumeIntent('accounting');
+    if (!consumed?.subTab) return;
+    const valid: AccountingTab[] = [
+      'journal',
+      'accounts',
+      'cash_box',
+      'profit_loss',
+      'trial_balance',
+      'statements',
+      'closing',
+    ];
+    if (valid.includes(consumed.subTab as AccountingTab)) {
+      setActiveTab(consumed.subTab as AccountingTab);
+    }
+  }, [intent, consumeIntent]);
 
   useEffect(() => {
     if (mode === 'simple' && activeTab === 'accounts') {
@@ -482,26 +514,50 @@ export const Accounting: React.FC = () => {
   return (
     <div className="space-y-6" dir="rtl">
       {/* Top Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-[var(--color-line)]">
-        <div>
-          <h1 className="clinical-heading-1">{AR_STRINGS.accounting.title}</h1>
-          <p className="text-[14px] text-[var(--color-muted)] mt-1 clinical-prose">
-            {mode === 'simple'
-              ? 'متابعة الحركات المالية والصندوق والأرباح والخسائر لـ '
-              : 'دفتر الأستاذ العام، ميزان المراجعة، الأرباح والخسائر، والصندوق المالي لـ '}
-            {office?.name || 'المكتب'}
-          </p>
-        </div>
+      <PageHeader
+        title={AR_STRINGS.accounting.title}
+        summary={`${
+          mode === 'simple'
+            ? 'متابعة الحركات المالية والصندوق والأرباح والخسائر لـ '
+            : 'دفتر الأستاذ العام، ميزان المراجعة، الأرباح والخسائر، والصندوق المالي لـ '
+        }${office?.name || 'المكتب'}`}
+        overflowActions={[
+          {
+            key: 'refresh',
+            label: 'تحديث السجلات',
+            icon: <RefreshCw className="w-4 h-4" strokeWidth={1.75} />,
+            onClick: loadAllData,
+          },
+          ...(activeTab === 'journal'
+            ? [
+                {
+                  key: 'export_journal',
+                  label: 'تصدير CSV',
+                  icon: <Download className="w-4 h-4" strokeWidth={1.75} />,
+                  onClick: exportJournalCsv,
+                },
+              ]
+            : []),
+        ]}
+      />
 
-        <Button
-          variant="secondary"
-          size="sm"
-          onClick={loadAllData}
-          leftIcon={<RefreshCw className="w-4 h-4" strokeWidth={1.75} />}
+      {mode === 'simple' && (
+        <div
+          role="status"
+          className="p-3.5 rounded-[var(--radius-control)] bg-[var(--color-surface-subtle)] border border-[var(--color-line)] flex flex-wrap items-center justify-between gap-3 text-[14px]"
         >
-          تحديث السجلات
-        </Button>
-      </div>
+          <span className="text-[var(--color-ink)]">
+            أعمدة المدين والدائن ودليل الحسابات متاحة في <strong>وضع المحاسب</strong> فقط.
+          </span>
+          <Button
+            variant="secondary"
+            size="sm"
+            onClick={() => setMode('accountant')}
+          >
+            التبديل إلى وضع المحاسب
+          </Button>
+        </div>
+      )}
 
       {isReadOnly && (
         <div
@@ -564,30 +620,11 @@ export const Accounting: React.FC = () => {
       />
 
       {loadError ? (
-        <div
-          role="alert"
-          className="clinical-card p-6 border border-[var(--color-danger-border)] bg-[var(--color-danger-bg)]/40 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4"
-        >
-          <div className="flex items-start gap-3">
-            <AlertTriangle
-              className="w-6 h-6 text-[var(--color-danger-ink)] shrink-0"
-              strokeWidth={1.75}
-            />
-            <div>
-              <h2 className="text-[16px] font-semibold text-[var(--color-danger-ink)]">
-                تعذر تحميل السجلات المحاسبية
-              </h2>
-              <p className="text-[14px] text-[var(--color-ink)] mt-0.5">{loadError}</p>
-            </div>
-          </div>
-          <Button
-            variant="secondary"
-            onClick={loadAllData}
-            leftIcon={<RefreshCw className="w-4 h-4" strokeWidth={1.75} />}
-          >
-            إعادة المحاولة
-          </Button>
-        </div>
+        <InlineErrorCard
+          title="تعذر تحميل السجلات المحاسبية"
+          message={loadError}
+          onRetry={loadAllData}
+        />
       ) : loading ? (
         <TableSkeleton rows={6} />
       ) : (
@@ -595,8 +632,15 @@ export const Accounting: React.FC = () => {
           {/* TAB 1: JOURNAL VIEWER */}
           {activeTab === 'journal' && (
             <div className="space-y-4">
-              <div className="clinical-card p-4 flex flex-col md:flex-row md:items-end justify-between gap-4">
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 flex-1">
+              <CollapsibleOptions
+                title="تصفية القيود"
+                badgeCount={
+                  (journalFilterType !== 'all' ? 1 : 0) +
+                  (journalStartDate ? 1 : 0) +
+                  (journalEndDate ? 1 : 0)
+                }
+              >
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                   <Select
                     label={mode === 'simple' ? 'نوع الحركة' : 'نوع القيد'}
                     value={journalFilterType}
@@ -626,9 +670,8 @@ export const Accounting: React.FC = () => {
                     onChange={(e) => setJournalEndDate(e.target.value)}
                   />
                 </div>
-
-                <div className="flex flex-wrap items-center gap-2">
-                  {(journalFilterType !== 'all' || journalStartDate || journalEndDate) && (
+                {(journalFilterType !== 'all' || journalStartDate || journalEndDate) && (
+                  <div className="pt-1">
                     <Button
                       variant="ghost"
                       size="sm"
@@ -640,17 +683,9 @@ export const Accounting: React.FC = () => {
                     >
                       مسح التصفية
                     </Button>
-                  )}
-                  <Button
-                    variant="secondary"
-                    size="sm"
-                    onClick={exportJournalCsv}
-                    leftIcon={<Download className="w-4 h-4" strokeWidth={1.75} />}
-                  >
-                    تصدير CSV
-                  </Button>
-                </div>
-              </div>
+                  </div>
+                )}
+              </CollapsibleOptions>
 
               <DataTable<JournalEntry>
                 title={
@@ -661,6 +696,10 @@ export const Accounting: React.FC = () => {
                 columns={journalColumns}
                 data={filteredJournalEntries}
                 keyExtractor={(item) => item.id}
+                dateAccessor={(item) => item.date}
+                groupByDate={(item) => item.date}
+                columnPickerKey="accounting_journal"
+                hideEmptyColumns
                 previewTitle={(item) => item.memo}
                 previewSubtitle={(item) =>
                   `${getRefTypeLabel(item.refType)} · ${new Date(item.date).toLocaleDateString('ar-IQ')}`
@@ -1612,340 +1651,123 @@ export const Accounting: React.FC = () => {
         isLoading={submittingClosing}
       />
 
-      {/* PRINT PREVIEW MODAL (#printable-section RTL A4) */}
+      {/* PRINT PREVIEW MODAL (renders pure print components; prints via #print-root) */}
       <Modal
         isOpen={printModalOpen}
         onClose={() => setPrintModalOpen(false)}
         title="معاينة الطباعة والمستند الرسمي (RTL)"
         maxWidth="xl"
       >
-        <div className="space-y-4">
-          <div className="flex items-center justify-between p-3 bg-[var(--color-primary-soft)] border border-[var(--color-primary)] rounded-[var(--radius-control)] text-[14px] text-[var(--color-primary-strong)]">
-            <span>مستند منسق للطباعة الرسمية على ورق A4 بالاتجاه العربي من اليمين إلى اليسار.</span>
-            <Button
-              variant="primary"
-              size="sm"
-              onClick={() => window.print()}
-              leftIcon={<Printer className="w-5 h-5" strokeWidth={1.75} />}
-            >
-              طباعة الآن
-            </Button>
-          </div>
+        {(() => {
+          let printDoc: React.ReactElement | null = null;
+          let docTitle = 'مستند محاسبي';
 
-          <div
-            id="printable-section"
-            className="p-8 bg-white border border-[var(--color-line)] rounded-[var(--radius-control)] text-[var(--color-ink)] space-y-6"
-            dir="rtl"
-            lang="ar"
-          >
-            <div className="flex items-center justify-between border-b-2 border-[var(--color-ink)] pb-4">
-              <div>
-                <h1 className="text-[20px] font-bold">{office?.name || 'سوق المستلزمات الطبية'}</h1>
-                <p className="text-[14px] text-[var(--color-muted)] mt-1">
-                  الجمهورية العراقية - {office?.city || 'بغداد'} | هاتف:{' '}
-                  <span className="num-tabular">{office?.phone || '07701234567'}</span>
-                </p>
+          if (printDocType === 'trial_balance' && trialBalance) {
+            docTitle = 'ميزان المراجعة';
+            printDoc = (
+              <TrialBalancePrint
+                office={office}
+                rows={trialBalance.rows}
+                totalDebit={trialBalance.totalDebit}
+                totalCredit={trialBalance.totalCredit}
+                isBalanced={trialBalance.isBalanced}
+                preparedByName={user?.name}
+              />
+            );
+          } else if (printDocType === 'profit_loss' && plData) {
+            docTitle = `قائمة الأرباح والخسائر - ${plStartDate} إلى ${plEndDate}`;
+            printDoc = (
+              <ProfitLossPrint
+                office={office}
+                startDate={plStartDate}
+                endDate={plEndDate}
+                salesRevenue={plData.salesRevenue}
+                costOfGoodsSold={plData.costOfGoodsSold}
+                grossProfit={plData.grossProfit}
+                operatingExpenses={plData.operatingExpenses}
+                netProfit={plData.netProfit}
+                revenueLabel={term('revenue')}
+                cogsLabel={term('cogs')}
+                grossProfitLabel={term('grossProfit')}
+                netProfitLabel={term('netProfit')}
+                preparedByName={user?.name}
+              />
+            );
+          } else if (printDocType === 'statement' && selectedPartyStatement && selectedParty) {
+            docTitle = `كشف حساب - ${selectedParty.name}`;
+            printDoc = (
+              <StatementPrint
+                office={office}
+                title="كشف حساب مالي رسمي"
+                partyName={selectedParty.name}
+                partyKindLabel={selectedParty.kind === 'customer' ? 'عميل' : 'مورد'}
+                partyPhone={selectedParty.phone}
+                debitLabel={mode === 'simple' ? 'المطلوب' : 'مدين'}
+                creditLabel={mode === 'simple' ? 'المدفوع' : 'دائن'}
+                balanceLabel="الرصيد"
+                transactions={selectedPartyStatement.transactions}
+                finalBalance={selectedPartyStatement.balance ?? 0}
+                finalBalanceLabel="الرصيد النهائي المستحق:"
+                preparedByName={user?.name}
+              />
+            );
+          } else if (printDocType === 'closing' && selectedClosingToPrint) {
+            docTitle = `تقرير الإقفال المالي - ${selectedClosingToPrint.periodKey}`;
+            printDoc = (
+              <ClosingReportPrint
+                office={office}
+                periodKey={selectedClosingToPrint.periodKey}
+                kindLabel={
+                  selectedClosingToPrint.kind === 'year'
+                    ? AR_STRINGS.closing.yearKind
+                    : AR_STRINGS.closing.monthKind
+                }
+                periodStart={selectedClosingToPrint.periodStart}
+                periodEnd={selectedClosingToPrint.periodEnd}
+                report={selectedClosingToPrint.report}
+                preparedByName={user?.name}
+              />
+            );
+          }
+
+          const triggerPrint = () => {
+            if (!printDoc) return;
+            void print(printDoc, { title: docTitle });
+          };
+
+          return (
+            <div className="space-y-4">
+              <div className="flex items-center justify-between p-3 bg-[var(--color-primary-soft)] border border-[var(--color-primary)] rounded-[var(--radius-control)] text-[14px] text-[var(--color-primary-strong)]">
+                <span>مستند منسق للطباعة الرسمية على ورق A4 بالاتجاه العربي من اليمين إلى اليسار.</span>
+                <Button
+                  variant="primary"
+                  size="sm"
+                  disabled={!printDoc}
+                  onClick={triggerPrint}
+                  leftIcon={<Printer className="w-5 h-5" strokeWidth={1.75} />}
+                >
+                  طباعة الآن
+                </Button>
               </div>
-              <div className="text-left text-[14px] num-tabular">
-                <div>التاريخ: {new Date().toLocaleDateString('ar-IQ')}</div>
-                <div className="text-[var(--color-muted)]">النظام المحاسبي المعتمد</div>
+
+              {printDoc}
+
+              <div className="flex justify-end gap-3 pt-2">
+                <Button variant="secondary" onClick={() => setPrintModalOpen(false)}>
+                  رجوع
+                </Button>
+                <Button
+                  variant="primary"
+                  disabled={!printDoc}
+                  onClick={triggerPrint}
+                  leftIcon={<Printer className="w-5 h-5" strokeWidth={1.75} />}
+                >
+                  طباعة
+                </Button>
               </div>
             </div>
-
-            {printDocType === 'trial_balance' && trialBalance && (
-              <div className="space-y-4">
-                <div className="text-center">
-                  <h2 className="text-[18px] font-bold">ميزان المراجعة الشامل</h2>
-                  <p className="text-[14px] text-[var(--color-muted)] mt-0.5">
-                    حالة التوازن: {trialBalance.isBalanced ? 'متوازن' : 'غير متوازن'}
-                  </p>
-                </div>
-
-                <table className="w-full text-right text-[14px] border border-[var(--color-line)]">
-                  <thead className="bg-[var(--color-surface-subtle)] border-b border-[var(--color-line)] font-bold">
-                    <tr>
-                      <th scope="col" className="p-2.5 border-l border-[var(--color-line)]">
-                        الرمز
-                      </th>
-                      <th scope="col" className="p-2.5 border-l border-[var(--color-line)]">
-                        اسم الحساب
-                      </th>
-                      <th scope="col" className="p-2.5 border-l border-[var(--color-line)] text-left">
-                        مجموع المدين
-                      </th>
-                      <th scope="col" className="p-2.5 border-l border-[var(--color-line)] text-left">
-                        مجموع الدائن
-                      </th>
-                      <th scope="col" className="p-2.5 border-l border-[var(--color-line)] text-left">
-                        رصيد مدين
-                      </th>
-                      <th scope="col" className="p-2.5 text-left">
-                        رصيد دائن
-                      </th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-[var(--color-line)]">
-                    {trialBalance.rows.map((r: any) => (
-                      <tr key={r.accountId}>
-                        <td className="p-2.5 border-l border-[var(--color-line)] num-tabular">
-                          {r.code}
-                        </td>
-                        <td className="p-2.5 border-l border-[var(--color-line)] font-medium">
-                          {r.name}
-                        </td>
-                        <td className="p-2.5 border-l border-[var(--color-line)] text-left num-tabular">
-                          {r.debit > 0 ? formatWesternInt(r.debit) : '—'}
-                        </td>
-                        <td className="p-2.5 border-l border-[var(--color-line)] text-left num-tabular">
-                          {r.credit > 0 ? formatWesternInt(r.credit) : '—'}
-                        </td>
-                        <td className="p-2.5 border-l border-[var(--color-line)] text-left font-bold num-tabular">
-                          {r.balanceDebit > 0 ? formatWesternInt(r.balanceDebit) : '—'}
-                        </td>
-                        <td className="p-2.5 text-left font-bold num-tabular">
-                          {r.balanceCredit > 0 ? formatWesternInt(r.balanceCredit) : '—'}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                  <tfoot className="bg-[var(--color-surface-subtle)] font-bold border-t-2 border-[var(--color-ink)]">
-                    <tr>
-                      <td colSpan={2} className="p-2.5 border-l border-[var(--color-line)]">
-                        الإجمالي المتطابق:
-                      </td>
-                      <td className="p-2.5 border-l border-[var(--color-line)] text-left num-tabular">
-                        {formatWesternInt(trialBalance.totalDebit)}
-                      </td>
-                      <td className="p-2.5 border-l border-[var(--color-line)] text-left num-tabular">
-                        {formatWesternInt(trialBalance.totalCredit)}
-                      </td>
-                      <td colSpan={2} className="p-2.5"></td>
-                    </tr>
-                  </tfoot>
-                </table>
-              </div>
-            )}
-
-            {printDocType === 'profit_loss' && plData && (
-              <div className="space-y-4">
-                <div className="text-center">
-                  <h2 className="text-[18px] font-bold">قائمة الأرباح والخسائر</h2>
-                  <p className="text-[14px] text-[var(--color-muted)] num-tabular mt-0.5">
-                    عن الفترة من {plStartDate} إلى {plEndDate}
-                  </p>
-                </div>
-
-                <div className="border border-[var(--color-line)] rounded-[var(--radius-control)] p-4 space-y-3 text-[14px]">
-                  <div className="flex justify-between font-bold border-b border-[var(--color-line)] pb-2">
-                    <span>{term('revenue')}:</span>
-                    <span className="num-tabular">{formatWesternInt(plData.salesRevenue)} د.ع</span>
-                  </div>
-                  <div className="flex justify-between border-b border-[var(--color-line)] pb-2">
-                    <span>يُطرح: {term('cogs')}:</span>
-                    <span className="num-tabular text-[var(--color-danger-ink)]">
-                      ({formatWesternInt(plData.costOfGoodsSold)}) د.ع
-                    </span>
-                  </div>
-                  <div className="flex justify-between font-bold bg-[var(--color-surface-subtle)] p-2.5 rounded">
-                    <span>{term('grossProfit')}:</span>
-                    <span className="num-tabular text-[var(--color-primary-strong)]">
-                      {formatWesternInt(plData.grossProfit)} د.ع
-                    </span>
-                  </div>
-                  <div className="flex justify-between border-b border-[var(--color-line)] pb-2">
-                    <span>يُطرح: إجمالي المصاريف التشغيلية:</span>
-                    <span className="num-tabular text-[var(--color-danger-ink)]">
-                      ({formatWesternInt(plData.operatingExpenses)}) د.ع
-                    </span>
-                  </div>
-                  <div className="flex justify-between font-bold text-[16px] bg-[var(--color-surface-subtle)] p-3 rounded border border-[var(--color-line)]">
-                    <span>{term('netProfit')}:</span>
-                    <span className="num-tabular">{formatWesternInt(plData.netProfit)} د.ع</span>
-                  </div>
-                </div>
-              </div>
-            )}
-
-            {printDocType === 'statement' && selectedPartyStatement && selectedParty && (
-              <div className="space-y-4">
-                <div className="text-center">
-                  <h2 className="text-[18px] font-bold">كشف حساب مالي رسمي</h2>
-                  <p className="text-[14px] text-[var(--color-muted)] mt-0.5">
-                    الجهة: {selectedParty.name} ({selectedParty.kind === 'customer' ? 'عميل' : 'مورد'}) |
-                    هاتف: <span className="num-tabular">{selectedParty.phone}</span>
-                  </p>
-                </div>
-
-                <table className="w-full text-right text-[14px] border border-[var(--color-line)]">
-                  <thead className="bg-[var(--color-surface-subtle)] border-b border-[var(--color-line)] font-bold">
-                    <tr>
-                      <th scope="col" className="p-2.5 border-l border-[var(--color-line)]">
-                        التاريخ
-                      </th>
-                      <th scope="col" className="p-2.5 border-l border-[var(--color-line)]">
-                        البيان
-                      </th>
-                      <th scope="col" className="p-2.5 border-l border-[var(--color-line)]">
-                        المرجع
-                      </th>
-                      <th scope="col" className="p-2.5 border-l border-[var(--color-line)] text-left">
-                        {mode === 'simple' ? 'المطلوب' : 'مدين'}
-                      </th>
-                      <th scope="col" className="p-2.5 border-l border-[var(--color-line)] text-left">
-                        {mode === 'simple' ? 'المدفوع' : 'دائن'}
-                      </th>
-                      <th scope="col" className="p-2.5 text-left">
-                        الرصيد
-                      </th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-[var(--color-line)]">
-                    {selectedPartyStatement.transactions.map((tx: any) => (
-                      <tr key={tx.id}>
-                        <td className="p-2.5 border-l border-[var(--color-line)] num-tabular">
-                          {new Date(tx.date).toLocaleDateString('ar-IQ')}
-                        </td>
-                        <td className="p-2.5 border-l border-[var(--color-line)]">
-                          {tx.description}
-                        </td>
-                        <td className="p-2.5 border-l border-[var(--color-line)] num-tabular">
-                          {tx.ref}
-                        </td>
-                        <td className="p-2.5 border-l border-[var(--color-line)] text-left num-tabular">
-                          {tx.debit > 0 ? formatWesternInt(tx.debit) : '—'}
-                        </td>
-                        <td className="p-2.5 border-l border-[var(--color-line)] text-left num-tabular">
-                          {tx.credit > 0 ? formatWesternInt(tx.credit) : '—'}
-                        </td>
-                        <td className="p-2.5 text-left font-bold num-tabular">
-                          {formatWesternInt(tx.runningBalance)}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                  <tfoot className="bg-[var(--color-surface-subtle)] font-bold border-t-2 border-[var(--color-ink)]">
-                    <tr>
-                      <td colSpan={5} className="p-2.5 border-l border-[var(--color-line)]">
-                        الرصيد النهائي المستحق:
-                      </td>
-                      <td className="p-2.5 text-left num-tabular">
-                        {formatWesternInt(selectedPartyStatement.balance ?? 0)} د.ع
-                      </td>
-                    </tr>
-                  </tfoot>
-                </table>
-              </div>
-            )}
-
-            {printDocType === 'closing' && selectedClosingToPrint && (
-              <div className="space-y-4">
-                <div className="text-center">
-                  <h2 className="text-[18px] font-bold">
-                    تقرير الإقفال المالي المعتمد ({selectedClosingToPrint.periodKey})
-                  </h2>
-                  <p className="text-[14px] text-[var(--color-muted)] num-tabular mt-0.5">
-                    {selectedClosingToPrint.kind === 'year'
-                      ? AR_STRINGS.closing.yearKind
-                      : AR_STRINGS.closing.monthKind}{' '}
-                    · من {selectedClosingToPrint.periodStart} إلى {selectedClosingToPrint.periodEnd}
-                  </p>
-                </div>
-
-                <div className="grid grid-cols-2 gap-4 text-[14px]">
-                  <div className="border border-[var(--color-line)] rounded-[8px] p-3 space-y-2">
-                    <div className="font-bold border-b border-[var(--color-line)] pb-1">
-                      ملخص نتائج الفترة
-                    </div>
-                    <div className="flex justify-between">
-                      <span>إيرادات المبيعات:</span>
-                      <span className="num-tabular font-semibold">
-                        {formatWesternInt(selectedClosingToPrint.report.salesRevenue)} د.ع
-                      </span>
-                    </div>
-                    <div className="flex justify-between">
-                      <span>تكلفة البضاعة المباعة:</span>
-                      <span className="num-tabular">
-                        {formatWesternInt(selectedClosingToPrint.report.costOfGoodsSold)} د.ع
-                      </span>
-                    </div>
-                    <div className="flex justify-between">
-                      <span>مجمل الربح:</span>
-                      <span className="num-tabular font-semibold">
-                        {formatWesternInt(selectedClosingToPrint.report.grossProfit)} د.ع
-                      </span>
-                    </div>
-                    <div className="flex justify-between">
-                      <span>المصاريف التشغيلية:</span>
-                      <span className="num-tabular">
-                        {formatWesternInt(selectedClosingToPrint.report.operatingExpenses)} د.ع
-                      </span>
-                    </div>
-                    <div className="flex justify-between font-bold border-t border-[var(--color-line)] pt-1.5">
-                      <span>صافي الربح:</span>
-                      <span className="num-tabular text-[var(--color-primary-strong)]">
-                        {formatWesternInt(selectedClosingToPrint.report.netProfit)} د.ع
-                      </span>
-                    </div>
-                  </div>
-
-                  <div className="border border-[var(--color-line)] rounded-[8px] p-3 space-y-2">
-                    <div className="font-bold border-b border-[var(--color-line)] pb-1">
-                      ملخص المركز المالي عند الإقفال
-                    </div>
-                    <div className="flex justify-between">
-                      <span>النقدية والمصرف:</span>
-                      <span className="num-tabular font-semibold">
-                        {formatWesternInt(selectedClosingToPrint.report.cashAndBankBalance)} د.ع
-                      </span>
-                    </div>
-                    <div className="flex justify-between">
-                      <span>ذمم العملاء:</span>
-                      <span className="num-tabular">
-                        {formatWesternInt(selectedClosingToPrint.report.receivablesBalance)} د.ع
-                      </span>
-                    </div>
-                    <div className="flex justify-between">
-                      <span>قيمة المخزون:</span>
-                      <span className="num-tabular">
-                        {formatWesternInt(selectedClosingToPrint.report.inventoryBalance)} د.ع
-                      </span>
-                    </div>
-                    <div className="flex justify-between">
-                      <span>ذمم الموردين:</span>
-                      <span className="num-tabular">
-                        {formatWesternInt(selectedClosingToPrint.report.payablesBalance)} د.ع
-                      </span>
-                    </div>
-                    <div className="flex justify-between font-bold border-t border-[var(--color-line)] pt-1.5">
-                      <span>إجمالي الأصول = الخصوم + الملكية:</span>
-                      <span className="num-tabular">
-                        {formatWesternInt(selectedClosingToPrint.report.totalAssets)} د.ع
-                      </span>
-                    </div>
-                  </div>
-                </div>
-              </div>
-            )}
-
-            <div className="pt-6 border-t border-[var(--color-line)] flex flex-wrap justify-between gap-4 text-[14px] text-[var(--color-muted)]">
-              <div>المحاسب المسؤول: {user?.name}</div>
-              <div>ختم وتوقيع الإدارة: ___________________</div>
-            </div>
-          </div>
-
-          <div className="flex justify-end gap-3 pt-2">
-            <Button variant="secondary" onClick={() => setPrintModalOpen(false)}>
-              رجوع
-            </Button>
-            <Button
-              variant="primary"
-              onClick={() => window.print()}
-              leftIcon={<Printer className="w-5 h-5" strokeWidth={1.75} />}
-            >
-              طباعة
-            </Button>
-          </div>
-        </div>
+          );
+        })()}
       </Modal>
     </div>
   );

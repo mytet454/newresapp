@@ -186,6 +186,9 @@ import {
   verifyPasswordHashAsync,
 } from '../domain/security';
 import { unexpectedErrorLog } from '../data/unexpectedErrorLog';
+import { APP_CONFIG } from '../config/appConfig';
+import { estimateDataUrlBytes } from '../data/indexedDbVault';
+import { secureRandomHex, secureRandomInt } from '../utils/random';
 
 // Active Session state in memory
 let currentSessionUser: User | null = null;
@@ -195,6 +198,55 @@ let lastSessionActivity: number = Date.now();
 const loginRateLimiter = new SlidingWindowRateLimiter(12, 60_000);
 const qrVerifyRateLimiter = new SlidingWindowRateLimiter(30, 60_000);
 const sensitiveActionRateLimiter = new SlidingWindowRateLimiter(5, 60_000);
+
+function assertDemoMode(): void {
+  if (!APP_CONFIG.demoMode) {
+    throw new AppError(
+      'FORBIDDEN_IN_PRODUCTION',
+      'هذه الأداة مخصصة لوضع التجربة والاختبار فقط وغير متاحة في بيئة الإنتاج.'
+    );
+  }
+}
+
+interface ServiceIsolationState {
+  currentSessionUser: User | null;
+  sessionStartedAt: number;
+  lastSessionActivity: number;
+  loginLimiter: Array<[string, number[]]>;
+  qrLimiter: Array<[string, number[]]>;
+  sensitiveLimiter: Array<[string, number[]]>;
+}
+
+repository.registerIsolationHooks({
+  captureState(): ServiceIsolationState {
+    return {
+      currentSessionUser: currentSessionUser ? JSON.parse(JSON.stringify(currentSessionUser)) : null,
+      sessionStartedAt,
+      lastSessionActivity,
+      loginLimiter: loginRateLimiter.capture(),
+      qrLimiter: qrVerifyRateLimiter.capture(),
+      sensitiveLimiter: sensitiveActionRateLimiter.capture(),
+    };
+  },
+  resetState(): void {
+    currentSessionUser = null;
+    sessionStartedAt = Date.now();
+    lastSessionActivity = sessionStartedAt;
+    loginRateLimiter.reset();
+    qrVerifyRateLimiter.reset();
+    sensitiveActionRateLimiter.reset();
+  },
+  restoreState(snapshot: unknown): void {
+    if (!snapshot || typeof snapshot !== 'object') return;
+    const s = snapshot as ServiceIsolationState;
+    currentSessionUser = s.currentSessionUser ? JSON.parse(JSON.stringify(s.currentSessionUser)) : null;
+    sessionStartedAt = s.sessionStartedAt;
+    lastSessionActivity = s.lastSessionActivity;
+    loginRateLimiter.restore(s.loginLimiter);
+    qrVerifyRateLimiter.restore(s.qrLimiter);
+    sensitiveActionRateLimiter.restore(s.sensitiveLimiter);
+  },
+});
 
 function enforceSensitiveRateLimit(actor: User, action: string): void {
   const res = sensitiveActionRateLimiter.check(`sensitive:${actor.id}:${action}`);
@@ -217,7 +269,9 @@ async function assertConfirmPasswordIfProvided(
     Boolean(live) &&
     typeof confirmPassword === 'string' &&
     confirmPassword.length > 0 &&
-    (await verifyPasswordHashAsync(confirmPassword, live!.passwordHash));
+    (await verifyPasswordHashAsync(confirmPassword, live!.passwordHash, {
+      allowLegacyHash: APP_CONFIG.demoMode,
+    }));
   if (!ok) {
     throw new AppError(
       'INVALID_CREDENTIALS',
@@ -255,7 +309,7 @@ function computeStoreChecksum(dataObj: unknown): string {
 let idSequence = 0;
 function makeId(prefix: string, suffix = ''): string {
   idSequence = (idSequence + 1) % 1000000;
-  return `${prefix}_${Date.now()}_${idSequence}_${Math.random().toString(36).slice(2, 6)}${suffix}`;
+  return `${prefix}_${Date.now()}_${idSequence}_${secureRandomHex(4)}${suffix}`;
 }
 
 function getStore(): DatabaseSchema {
@@ -281,29 +335,38 @@ export function checkPermission(
 
   const store = storeOverride || getStore();
   const liveUser = store.users.find((u) => u.id === actor.id);
-  if (liveUser) {
-    if (!liveUser.active) {
-      if (currentSessionUser?.id === actor.id) currentSessionUser = null;
-      throw new AppError('ACCOUNT_DISABLED', AR_STRINGS.auth.accountDisabled);
-    }
-    if (liveUser.role !== actor.role || liveUser.officeId !== actor.officeId) {
-      if (currentSessionUser?.id === actor.id) currentSessionUser = null;
-      throw new AppError(
-        'SESSION_EXPIRED',
-        'تغيرت صلاحيات حسابك أو المكتب المرتبط بك. يرجى إعادة تسجيل الدخول.'
-      );
-    }
-    if (isExternalAccountantExpired(liveUser)) {
-      throw new AppError(
-        'ACCOUNT_EXPIRED',
-        'انتهت صلاحية حساب المحاسب الخارجي. يرجى مراجعة مالك المكتب لتمديد تاريخ الصلاحية.'
-      );
-    }
+  // Fail-closed: unknown actor id is ALWAYS rejected
+  if (!liveUser) {
+    if (currentSessionUser?.id === actor.id) currentSessionUser = null;
+    throw new AppError('UNAUTHENTICATED', 'يرجى تسجيل الدخول بحساب صالح للوصول إلى النظام.');
+  }
+
+  // Fail-closed: actor must strictly match the active authenticated session user
+  if (!currentSessionUser || currentSessionUser.id !== actor.id) {
+    throw new AppError('UNAUTHENTICATED', 'يرجى تسجيل الدخول مجدداً؛ بيانات المستخدم لا تطابق الجلسة الحالية.');
+  }
+
+  if (!liveUser.active) {
+    currentSessionUser = null;
+    throw new AppError('ACCOUNT_DISABLED', AR_STRINGS.auth.accountDisabled);
+  }
+  if (liveUser.role !== actor.role || liveUser.officeId !== actor.officeId) {
+    currentSessionUser = null;
+    throw new AppError(
+      'SESSION_EXPIRED',
+      'تغيرت صلاحيات حسابك أو المكتب المرتبط بك. يرجى إعادة تسجيل الدخول.'
+    );
+  }
+  if (isExternalAccountantExpired(liveUser)) {
+    throw new AppError(
+      'ACCOUNT_EXPIRED',
+      'انتهت صلاحية حساب المحاسب الخارجي. يرجى مراجعة مالك المكتب لتمديد تاريخ الصلاحية.'
+    );
   }
 
   // Dual session expiry check (dynamic office inactivity + absolute age)
   const now = Date.now();
-  const inactivityTimeoutMs = resolveOfficeTimeoutMs(store, actor.officeId);
+  const inactivityTimeoutMs = resolveOfficeTimeoutMs(store, liveUser.officeId);
   const expiryStatus = isSessionExpired({
     lastActivityAtMs: lastSessionActivity,
     sessionStartedAtMs: sessionStartedAt,
@@ -321,23 +384,9 @@ export function checkPermission(
   }
   lastSessionActivity = now;
 
-  if (!actor.active) {
-    throw new AppError('ACCOUNT_DISABLED', AR_STRINGS.auth.accountDisabled);
-  }
-
-  if (isExternalAccountantExpired(actor)) {
-    throw new AppError(
-      'ACCOUNT_EXPIRED',
-      'انتهت صلاحية حساب المحاسب الخارجي. يرجى مراجعة مالك المكتب لتمديد تاريخ الصلاحية.'
-    );
-  }
-
-  // Role check
-  if (!allowedRoles.includes(actor.role)) {
-    throw new AppError(
-      'PERMISSION_DENIED',
-      `ليس لديك صلاحية لتنفيذ هذا الإجراء. الدور المطلوب: ${allowedRoles.join(', ')}، دورك: ${actor.role}`
-    );
+  // Role check (never reveal the list of allowed roles)
+  if (!allowedRoles.includes(liveUser.role)) {
+    throw new AppError('PERMISSION_DENIED', 'ليس لديك صلاحية لتنفيذ هذا الإجراء.');
   }
 
   // Tenant Isolation check
@@ -921,6 +970,7 @@ function executeSaleInvoiceOnStore(
   );
 
   if (params.failJournalOnPurpose) {
+    assertDemoMode();
     throw new AppError(
       'SIMULATED_ATOMICITY_FAILURE',
       'فشل مصطنع متعمد في خطوة القيد المحاسبي لاختبار التراجع الذري'
@@ -1105,7 +1155,9 @@ export const services = {
     const store = getStore();
     const liveUser = store.users.find((u) => u.id === actor.id);
     if (!liveUser) return false;
-    return verifyPasswordHashAsync(passwordPlain, liveUser.passwordHash);
+    return verifyPasswordHashAsync(passwordPlain, liveUser.passwordHash, {
+      allowLegacyHash: APP_CONFIG.demoMode,
+    });
   },
 
   async login(
@@ -1178,8 +1230,10 @@ export const services = {
       );
     }
 
-    // Verify password hash (PBKDF2 or legacy SHA-like migration)
-    const passwordMatches = await verifyPasswordHashAsync(passwordPlain, user.passwordHash);
+    // Verify password hash (PBKDF2; legacy h_ hash accepted only in demoMode)
+    const passwordMatches = await verifyPasswordHashAsync(passwordPlain, user.passwordHash, {
+      allowLegacyHash: APP_CONFIG.demoMode,
+    });
     if (!passwordMatches) {
       const failNowIso = new Date().toISOString();
       user.failedAttempts = (user.failedAttempts || 0) + 1;
@@ -1230,8 +1284,8 @@ export const services = {
       throw new AppError('INVALID_CREDENTIALS', AR_STRINGS.auth.invalidCredentials);
     }
 
-    // Transparently upgrade legacy password hash to PBKDF2-SHA256 on successful login
-    if (!isPbkdf2Hash(user.passwordHash)) {
+    // Transparently upgrade legacy password hash to PBKDF2-SHA256 on successful demo login
+    if (APP_CONFIG.demoMode && !isPbkdf2Hash(user.passwordHash)) {
       user.passwordHash = await hashPasswordPbkdf2(passwordPlain);
     }
 
@@ -1273,7 +1327,7 @@ export const services = {
     // Check optional 2FA without static fallback bypass when challenge code differs
     if (user.twoStepEnabled) {
       if (!twoFactorCode) {
-        user.twoStepCode = String(Math.floor(100000 + Math.random() * 900000));
+        user.twoStepCode = String(secureRandomInt(100000, 1000000));
         commitStore(store);
         return { user: sanitizeUserForClient(user), requiresTwoFactor: true };
       }
@@ -1295,26 +1349,6 @@ export const services = {
 
   async logout(): Promise<void> {
     currentSessionUser = null;
-  },
-
-  async switchDemoUser(targetUserId: string): Promise<User> {
-    const store = getStore();
-    const user = store.users.find((u) => u.id === targetUserId);
-    if (!user) {
-      throw new AppError('USER_NOT_FOUND', 'المستخدم غير موجود');
-    }
-    if (!user.active) {
-      throw new AppError('ACCOUNT_DISABLED', AR_STRINGS.auth.accountDisabled);
-    }
-    user.failedAttempts = 0;
-    user.lockedUntil = null;
-    user.lastActiveAt = new Date().toISOString();
-    commitStore(store);
-
-    currentSessionUser = JSON.parse(JSON.stringify(user));
-    sessionStartedAt = Date.now();
-    lastSessionActivity = sessionStartedAt;
-    return sanitizeUserForClient(user);
   },
 
   // ==========================================
@@ -1672,7 +1706,20 @@ export const services = {
     office.licenseFile = fileName;
     office.licenseUploadedAt = nowIso;
     if (params.fileDataUrl) {
-      office.licenseDataUrl = params.fileDataUrl;
+      const size = estimateDataUrlBytes(params.fileDataUrl);
+      const mime = validatedFile.mime || 'application/octet-stream';
+      const meta = await repository.getVault().saveLicense({
+        officeId: office.id,
+        name: fileName,
+        type: mime,
+        size,
+        uploadedAt: nowIso,
+        dataUrl: params.fileDataUrl,
+      });
+      office.licenseFileId = meta.id;
+      office.licenseFileType = meta.type;
+      office.licenseFileSize = meta.size;
+      delete office.licenseDataUrl;
     }
     if (office.status === 'rejected') {
       office.status = 'pending';
@@ -2411,7 +2458,7 @@ export const services = {
     }
 
     const newParty: Party = {
-      id: 'party_' + Date.now() + Math.random().toString(36).substr(2, 4),
+      id: makeId('party'),
       officeId: actor.officeId!,
       kind: params.kind,
       name: cleanName,
@@ -2752,7 +2799,7 @@ export const services = {
 
       if (!batch) {
         batch = {
-          id: 'batch_' + Date.now() + Math.random().toString(36).substr(2, 4),
+          id: makeId('batch'),
           productId: product.id,
           warehouseId: params.warehouseId,
           lotNumber: cleanLot,
@@ -2787,7 +2834,7 @@ export const services = {
 
       // Add positive stock movement
       txMovements.push({
-        id: 'mov_' + Date.now() + Math.random().toString(36).substr(2, 4),
+        id: makeId('mov'),
         officeId: actor.officeId!,
         type: 'purchase',
         productId: product.id,
@@ -2960,7 +3007,7 @@ export const services = {
     const originalMovements = store.stockMovements.filter((m) => m.refId === invoice.id);
     for (const mov of originalMovements) {
       store.stockMovements.push({
-        id: 'mov_rev_' + Date.now() + Math.random().toString(36).substr(2, 4),
+        id: makeId('mov_rev'),
         officeId: actor.officeId!,
         type: 'adjustment',
         productId: mov.productId,
@@ -2979,7 +3026,7 @@ export const services = {
     for (const entry of originalEntries) {
       const reversalEntry = buildReversalEntry(
         entry,
-        'je_rev_' + Date.now() + Math.random().toString(36).substr(2, 4),
+        makeId('je_rev'),
         nowIso,
         `قيد عكسي لإلغاء الفاتورة ${invoice.number} (${cleanReason || 'بطلب من الإدارة'})`
       );
@@ -3099,7 +3146,7 @@ export const services = {
     const period = store.periods.find((p) => p.officeId === actor.officeId);
     checkPeriodLock(params.date, period?.closedUntil);
 
-    const paymentId = 'pay_' + Date.now() + Math.random().toString(36).substr(2, 4);
+    const paymentId = makeId('pay');
     const officeAccounts = store.accounts.filter((a) => a.officeId === actor.officeId);
 
     // Build balanced double-entry
@@ -3207,7 +3254,7 @@ export const services = {
     const period = store.periods.find((p) => p.officeId === actor.officeId);
     checkPeriodLock(params.date, period?.closedUntil);
 
-    const expenseId = 'exp_' + Date.now() + Math.random().toString(36).substr(2, 4);
+    const expenseId = makeId('exp');
     const officeAccounts = store.accounts.filter((a) => a.officeId === actor.officeId);
 
     // Find expense account or match category
@@ -3789,7 +3836,7 @@ export const services = {
   async hasBackupSafetySnapshot(actor: User): Promise<boolean> {
     checkPermission(actor, ['owner', 'platform_admin'], actor.officeId);
     const scopeKey = actor.role === 'owner' ? actor.officeId! : 'platform';
-    return Boolean(repository.getBackupSafetySnapshot(scopeKey));
+    return Boolean(await repository.getBackupSafetySnapshot(scopeKey));
   },
 
   async importBackup(
@@ -3808,7 +3855,7 @@ export const services = {
     const dataToRestore = parsed.data || parsed;
 
     const scopeKey = actor.role === 'owner' ? actor.officeId! : 'platform';
-    repository.saveBackupSafetySnapshot(scopeKey, preStore);
+    await repository.saveBackupSafetySnapshot(scopeKey, preStore);
 
     const auditRecord: AuditLog = {
       id: makeId('audit_bk_imp'),
@@ -4029,13 +4076,14 @@ export const services = {
   async undoLastBackupImport(actor: User): Promise<{ success: boolean; message: string }> {
     checkPermission(actor, ['owner', 'platform_admin'], actor.officeId);
     const scopeKey = actor.role === 'owner' ? actor.officeId! : 'platform';
-    const snapshot = repository.getBackupSafetySnapshot(scopeKey);
-    if (!snapshot) {
+    const snapshotRecord = await repository.getBackupSafetySnapshot(scopeKey);
+    if (!snapshotRecord) {
       throw new AppError(
         'NO_SAFETY_SNAPSHOT',
         'لا توجد لقطة أمان محفوظة للتراجع عن آخر عملية استعادة.'
       );
     }
+    const snapshot = snapshotRecord.data;
 
     const currentStore = getStore();
     const auditRec: AuditLog = {
@@ -4100,7 +4148,7 @@ export const services = {
       commitStore(snapshot);
     }
 
-    repository.clearBackupSafetySnapshot();
+    await repository.clearBackupSafetySnapshot(scopeKey);
     return {
       success: true,
       message: 'تم التراجع عن آخر عملية استعادة وإرجاع بياناتك السابقة بنجاح.',
@@ -7385,6 +7433,7 @@ export const services = {
     passed: boolean;
     details: string;
   }> {
+    assertDemoMode();
     try {
       // Direct service guard call requiring accountant or owner
       checkPermission(whUser, ['owner', 'accountant'], whUser.officeId);
@@ -8219,6 +8268,7 @@ export const services = {
     actor: User,
     params: { timestampIso: string; actionLabel: string; entityNumber?: string }
   ): Promise<SuspiciousAlert | null> {
+    assertDemoMode();
     checkPermission(actor, ['owner', 'accountant', 'warehouse_keeper', 'cashier'], actor.officeId);
     const store = getStore();
     const rules = getOfficeSuspiciousRules(store, actor.officeId!);
@@ -8436,39 +8486,51 @@ export const services = {
   async getOfficeLicenseAttachment(
     actor: User,
     officeId: string
-  ): Promise<{ officeId: string; licenseFile?: string; licenseUploadedAt?: string; licenseDataUrl?: string }> {
+  ): Promise<{ officeId: string; licenseFile?: string; licenseUploadedAt?: string; licenseFileSize?: number; licenseFileType?: string; licenseDataUrl?: string }> {
     checkPermission(actor, ['owner', 'platform_admin'], officeId);
     const store = getStore();
     const office = store.offices.find((o) => o.id === officeId);
     if (!office) {
       throw new AppError('OFFICE_NOT_FOUND', 'المكتب الطبي المطلوب غير موجود.');
     }
+    const stored = await repository.getVault().getLicense(office.id);
+    const candidateUrl = stored?.dataUrl || office.licenseDataUrl;
     const safeUrl =
-      office.licenseDataUrl &&
-      (isSafeImageDataUrl(office.licenseDataUrl) || isSafePdfDataUrl(office.licenseDataUrl))
-        ? office.licenseDataUrl
+      candidateUrl && (isSafeImageDataUrl(candidateUrl) || isSafePdfDataUrl(candidateUrl))
+        ? candidateUrl
         : undefined;
     return {
       officeId: office.id,
-      licenseFile: office.licenseFile,
-      licenseUploadedAt: office.licenseUploadedAt,
+      licenseFile: stored?.name || office.licenseFile,
+      licenseUploadedAt: stored?.uploadedAt || office.licenseUploadedAt,
+      licenseFileSize: stored?.size || office.licenseFileSize,
+      licenseFileType: stored?.type || office.licenseFileType,
       licenseDataUrl: safeUrl,
     };
   },
 
   /**
-   * Resets security rate limiters (used by isolated test suite runs)
+   * Resets security rate limiters (demo/test mode ONLY)
    */
   resetSecurityLimitersForTest(): void {
+    assertDemoMode();
     loginRateLimiter.reset();
     qrVerifyRateLimiter.reset();
     sensitiveActionRateLimiter.reset();
   },
 
   /**
-   * Resets entire storage back to pristine seed data
+   * Resets entire storage back to pristine seed data (demoMode ONLY + typed confirmation required)
    */
-  async resetAllData(): Promise<void> {
+  async resetAllData(confirmationWord?: string): Promise<void> {
+    assertDemoMode();
+    const trimmed = (confirmationWord || '').trim();
+    if (trimmed !== 'إعادة الضبط' && trimmed.toUpperCase() !== 'RESET') {
+      throw new AppError(
+        'CONFIRMATION_REQUIRED',
+        'يرجى كتابة كلمة التأكيد "إعادة الضبط" أو "RESET" قبل مسح البيانات التجريبية.'
+      );
+    }
     currentSessionUser = null;
     loginRateLimiter.reset();
     qrVerifyRateLimiter.reset();

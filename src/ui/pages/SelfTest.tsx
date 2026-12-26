@@ -3,7 +3,7 @@
  * Clinical Ledger Automated Acceptance Testing UI (/self-test).
  * Runs all acceptance tests of Steps 1-5 on an isolated in-memory snapshot.
  */
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import {
   AlertTriangle,
   CheckCircle2,
@@ -14,7 +14,8 @@ import {
   Terminal,
   XCircle,
 } from 'lucide-react';
-import { runStep1SelfTests, TestResult } from '../../selftest/runner';
+import type { TestResult } from '../../selftest/runner';
+import { repository } from '../../data/repository';
 import { AR_STRINGS } from '../strings/ar';
 import { Button } from '../components/Button';
 import { CardSkeleton } from '../components/Skeletons';
@@ -22,25 +23,26 @@ import { StatusBadge } from '../components/StatusBadge';
 
 export const SelfTest: React.FC = () => {
   const [results, setResults] = useState<TestResult[]>([]);
-  const [isRunning, setIsRunning] = useState(true);
+  const [isRunning, setIsRunning] = useState(false);
+  const [hasRun, setHasRun] = useState(false);
   const [runError, setRunError] = useState<string | null>(null);
 
   const executeTests = async () => {
     setIsRunning(true);
     setRunError(null);
     try {
-      const res = await runStep1SelfTests();
+      const res = await repository.runIsolated(async () => {
+        const mod = await import('../../selftest/runner');
+        return mod.runStep1SelfTests();
+      });
       setResults(res);
+      setHasRun(true);
     } catch (err: any) {
       setRunError(err.message || 'تعذر تشغيل فحوصات النظام.');
     } finally {
       setIsRunning(false);
     }
   };
-
-  useEffect(() => {
-    executeTests();
-  }, []);
 
   const allPassed = results.length > 0 && results.every((r) => r.passed);
   const totalDuration = results.reduce((acc, r) => acc + r.durationMs, 0);
@@ -65,9 +67,30 @@ export const SelfTest: React.FC = () => {
           isLoading={isRunning}
           leftIcon={<RotateCcw className="w-4 h-4" strokeWidth={1.75} />}
         >
-          {AR_STRINGS.selfTest.runAllTests}
+          تشغيل الاختبارات
         </Button>
       </div>
+
+      {!hasRun && !isRunning && !runError ? (
+        <div className="clinical-card p-8 text-center space-y-4">
+          <div className="w-12 h-12 mx-auto rounded-[var(--radius-control)] bg-[var(--color-primary-soft)] text-[var(--color-primary)] flex items-center justify-center">
+            <ShieldCheck className="w-6 h-6" strokeWidth={1.75} />
+          </div>
+          <div className="space-y-1">
+            <h2 className="clinical-heading-2">الفحوصات جاهزة للتشغيل المعزول</h2>
+            <p className="text-[14px] text-[var(--color-muted)] max-w-md mx-auto">
+              تعمل جميع الاختبارات على ذاكرة مؤقتة معزولة بالكامل دون لمس أو تعديل قاعدة البيانات الحية.
+            </p>
+          </div>
+          <Button
+            onClick={executeTests}
+            variant="primary"
+            leftIcon={<RotateCcw className="w-4 h-4" strokeWidth={1.75} />}
+          >
+            تشغيل الاختبارات
+          </Button>
+        </div>
+      ) : null}
 
       {runError ? (
         <div
@@ -99,7 +122,7 @@ export const SelfTest: React.FC = () => {
           <CardSkeleton />
           <CardSkeleton />
         </div>
-      ) : (
+      ) : !hasRun ? null : (
         <>
           {/* Summary Scorecard */}
           <div
@@ -165,20 +188,20 @@ export const SelfTest: React.FC = () => {
 
                 {/* Execution logs */}
                 <div
-                  className="bg-[var(--color-ink)] text-[var(--color-surface)] p-4 rounded-[var(--radius-control)] text-[14px] space-y-1.5 leading-relaxed overflow-x-auto text-right"
+                  className="bg-surface-subtle text-ink border border-line p-4 rounded-[var(--radius-control)] text-[14px] space-y-1.5 leading-relaxed overflow-x-auto text-right"
                   dir="rtl"
                 >
-                  <div className="text-[var(--color-primary-soft)] font-semibold mb-1.5 flex items-center gap-1.5">
+                  <div className="text-primary-strong font-semibold mb-1.5 flex items-center gap-1.5">
                     <Terminal className="w-4 h-4 shrink-0" strokeWidth={1.75} />
                     <span>{AR_STRINGS.selfTest.executionDetails}</span>
                   </div>
                   {test.details.map((d, i) => (
-                    <div key={i} className="text-[var(--color-success-bg)] num-tabular" dir="auto">
+                    <div key={i} className="text-success-ink num-tabular" dir="auto">
                       {d}
                     </div>
                   ))}
                   {test.error && (
-                    <div className="text-[var(--color-danger-bg)] font-bold" dir="auto">
+                    <div className="text-danger-ink font-bold" dir="auto">
                       ERROR: {test.error}
                     </div>
                   )}

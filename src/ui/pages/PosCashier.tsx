@@ -5,7 +5,7 @@
  * - Big tactile quantity keypad (1..9, 0, مسح, ⌫, +1, +5, +10)
  * - Cash or Transfer payment only (SegmentedControl)
  * - Picks batches earliest-expiry first (FEFO) automatically via createSaleInvoice
- * - Prints RTL invoice/receipt immediately (#printable-section)
+ * - Prints RTL invoice/receipt immediately (ReceiptPrint + usePrint())
  * - Hides cost & profit fields completely for cashier privacy
  */
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -26,16 +26,19 @@ import {
 } from 'lucide-react';
 import { Invoice, Party, ProductStockInfo } from '../../domain/types';
 import { services } from '../../services';
+import { secureRandomId } from '../../utils/random';
 import { useAuth } from '../context/AuthContext';
 import { useOffline } from '../context/OfflineContext';
 import { useToast } from '../context/ToastContext';
 import { AR_STRINGS } from '../strings/ar';
 import { Button } from '../components/Button';
 import { Modal } from '../components/Modal';
+import { PageHeader } from '../components/PageHeader';
+import { InlineErrorCard } from '../components/PageStateCards';
 import { SearchableSelect } from '../components/SearchableSelect';
 import { SegmentedControl } from '../components/SegmentedControl';
 import { StatusBadge } from '../components/StatusBadge';
-import { QrCodeSvg } from '../components/QrCodeSvg';
+import { ReceiptPrint, usePrint } from '../print';
 import { formatWesternInt, MoneyText } from '../utils/formatMoney';
 
 interface PosCartItem {
@@ -49,6 +52,7 @@ interface PosCartItem {
 
 export const PosCashier: React.FC = () => {
   const { user, office } = useAuth();
+  const { print } = usePrint();
   const { isOnline, queueSaleOffline } = useOffline();
   const { showToast } = useToast();
 
@@ -70,7 +74,7 @@ export const PosCashier: React.FC = () => {
 
   const [receiptInvoice, setReceiptInvoice] = useState<Invoice | null>(null);
   const savingLockRef = useRef(false);
-  const opIdRef = useRef(`op_pos_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`);
+  const opIdRef = useRef(secureRandomId('op_pos', '', 6));
 
   const loadData = useCallback(async () => {
     if (!user) return;
@@ -244,7 +248,7 @@ export const PosCashier: React.FC = () => {
           cartTotal
         )} د.ع)`;
         await queueSaleOffline(salePayload, summaryLabel);
-        opIdRef.current = `op_pos_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+        opIdRef.current = secureRandomId('op_pos', '', 6);
         showToast(AR_STRINGS.offline.queuedSaleToast, 'info');
         setQueuedNotice(
           `تم حفظ عملية البيع محلياً بقيمة ${formatWesternInt(
@@ -266,7 +270,7 @@ export const PosCashier: React.FC = () => {
     try {
       setSubmitting(true);
       const created = await services.createSaleInvoice(user, salePayload);
-      opIdRef.current = `op_pos_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+      opIdRef.current = secureRandomId('op_pos', '', 6);
 
       showToast(`${AR_STRINGS.pos.saleSuccess} (${created.number})`, 'success');
       setReceiptInvoice(created);
@@ -296,13 +300,10 @@ export const PosCashier: React.FC = () => {
   return (
     <div className="space-y-4 pb-20 lg:pb-0" dir="rtl">
       {/* Top Bar */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-[var(--color-line)]">
-        <div>
-          <h1 className="clinical-heading-1">{AR_STRINGS.pos.title}</h1>
-          <p className="text-[14px] text-[var(--color-muted)]">{AR_STRINGS.pos.subtitle}</p>
-        </div>
-
-        <div className="flex items-center gap-2">
+      <PageHeader
+        title={AR_STRINGS.pos.title}
+        summary={AR_STRINGS.pos.subtitle}
+        secondaryActions={
           <SegmentedControl
             ariaLabel="طريقة الدفع في الكاشير"
             value={paymentMethod}
@@ -312,8 +313,8 @@ export const PosCashier: React.FC = () => {
               { value: 'transfer', label: AR_STRINGS.pos.transferMethod },
             ]}
           />
-        </div>
-      </div>
+        }
+      />
 
       {queuedNotice && (
         <div
@@ -327,22 +328,11 @@ export const PosCashier: React.FC = () => {
       )}
 
       {loadError && (
-        <div
-          role="alert"
-          className="clinical-card p-4 border border-[var(--color-danger-border)] bg-[var(--color-danger-bg)]/40 flex items-center justify-between gap-3"
-        >
-          <span className="text-[14px] font-semibold text-[var(--color-danger-ink)]">
-            {loadError}
-          </span>
-          <Button
-            variant="secondary"
-            size="sm"
-            onClick={loadData}
-            leftIcon={<RefreshCw className="w-4 h-4" strokeWidth={1.75} />}
-          >
-            إعادة المحاولة
-          </Button>
-        </div>
+        <InlineErrorCard
+          title="تعذر تحميل شاشة الكاشير"
+          message={loadError}
+          onRetry={loadData}
+        />
       )}
 
       {/* Main Tablet / Mobile Two-Column Responsive Layout */}
@@ -435,7 +425,7 @@ export const PosCashier: React.FC = () => {
                         {prod.name}
                       </span>
                       {inCart && (
-                        <span className="num-tabular px-2 py-0.5 rounded-[8px] bg-[var(--color-primary)] text-[var(--color-surface)] text-[14px] font-bold shrink-0">
+                        <span className="num-tabular px-2 py-0.5 rounded-[8px] bg-primary text-on-primary text-[14px] font-bold shrink-0">
                           ×{inCart.quantity}
                         </span>
                       )}
@@ -696,128 +686,73 @@ export const PosCashier: React.FC = () => {
         </section>
       </div>
 
-      {/* Receipt Print Modal (#printable-section) */}
+      {/* Receipt Print Modal (renders ReceiptPrint; prints via #print-root) */}
       <Modal
         isOpen={!!receiptInvoice}
         onClose={() => setReceiptInvoice(null)}
         title="إيصال البيع السريع (جاهز للطباعة)"
         maxWidth="lg"
       >
-        {receiptInvoice && (
-          <div className="space-y-4">
-            <div className="p-3.5 rounded-[var(--radius-control)] bg-[var(--color-success-bg)] border border-[var(--color-success-border)] text-[var(--color-success-ink)] flex items-center justify-between gap-3">
-              <div className="flex items-center gap-2 font-semibold text-[15px]">
-                <CheckCircle2 className="w-5 h-5 shrink-0" strokeWidth={1.75} />
-                <span>
-                  تم حفظ الفاتورة <span className="num-tabular">{receiptInvoice.number}</span> بنجاح
-                </span>
-              </div>
-              <Button
-                variant="primary"
-                size="sm"
-                onClick={() => window.print()}
-                leftIcon={<Printer className="w-4 h-4" strokeWidth={1.75} />}
-              >
-                طباعة الآن
-              </Button>
-            </div>
-
-            <div
-              id="printable-section"
-              className="p-6 bg-white border border-[var(--color-line)] rounded-[var(--radius-control)] text-[var(--color-ink)] space-y-4"
-              dir="rtl"
-              lang="ar"
-            >
-              <div className="flex items-center justify-between border-b-2 border-[var(--color-ink)] pb-3">
-                <div>
-                  <h2 className="text-[18px] font-bold">{office?.name || AR_STRINGS.app.title}</h2>
-                  <p className="text-[13px] text-[var(--color-muted)]">
-                    {office?.city} · <span className="num-tabular">{office?.phone}</span>
-                  </p>
+        {receiptInvoice && (() => {
+          const printDoc = (
+            <ReceiptPrint
+              office={office}
+              fallbackOfficeName={AR_STRINGS.app.title}
+              number={receiptInvoice.number}
+              date={receiptInvoice.date}
+              partyName={getPartyName(receiptInvoice.partyId)}
+              paymentMethod={receiptInvoice.paymentMethod}
+              lines={receiptInvoice.lines.map((l) => ({
+                productName: products.find((p) => p.id === l.productId)?.name || l.productId,
+                quantity: l.quantity,
+                unitPrice: l.unitPrice,
+                total: l.total,
+              }))}
+              total={receiptInvoice.total}
+              qrToken={receiptInvoice.qrToken}
+              qrOrigin={typeof window !== 'undefined' ? window.location.origin : ''}
+              cashierName={user?.name}
+            />
+          );
+          const triggerPrint = () => {
+            void print(printDoc, { title: `إيصال بيع - ${receiptInvoice.number}` });
+          };
+          return (
+            <div className="space-y-4">
+              <div className="p-3.5 rounded-[var(--radius-control)] bg-[var(--color-success-bg)] border border-[var(--color-success-border)] text-[var(--color-success-ink)] flex items-center justify-between gap-3">
+                <div className="flex items-center gap-2 font-semibold text-[15px]">
+                  <CheckCircle2 className="w-5 h-5 shrink-0" strokeWidth={1.75} />
+                  <span>
+                    تم حفظ الفاتورة <span className="num-tabular">{receiptInvoice.number}</span> بنجاح
+                  </span>
                 </div>
-                <div className="text-left text-[13px]">
-                  <div className="font-bold">إيصال مبيعات مباشر</div>
-                  <div className="num-tabular font-bold text-[var(--color-primary-strong)]">
-                    {receiptInvoice.number}
-                  </div>
-                  <div className="num-tabular text-[var(--color-muted)]">
-                    {new Date(receiptInvoice.date).toLocaleString('en-GB')}
-                  </div>
-                </div>
+                <Button
+                  variant="primary"
+                  size="sm"
+                  onClick={triggerPrint}
+                  leftIcon={<Printer className="w-4 h-4" strokeWidth={1.75} />}
+                >
+                  طباعة الآن
+                </Button>
               </div>
 
-              <div className="flex justify-between text-[14px] bg-[var(--color-surface-subtle)] p-2.5 rounded-[8px]">
-                <span>
-                  العميل: <strong>{getPartyName(receiptInvoice.partyId)}</strong>
-                </span>
-                <span>
-                  السداد:{' '}
-                  <strong>{receiptInvoice.paymentMethod === 'cash' ? 'نقدي' : 'تحويل مصرفي'}</strong>
-                </span>
+              {printDoc}
+
+              <div className="flex justify-end gap-2.5 pt-2">
+                <Button variant="secondary" onClick={() => setReceiptInvoice(null)}>
+                  {AR_STRINGS.pos.newSale}
+                </Button>
+                <Button
+                  variant="primary"
+                  onClick={triggerPrint}
+                  leftIcon={<Printer className="w-5 h-5" strokeWidth={1.75} />}
+                >
+                  طباعة الإيصال
+                </Button>
               </div>
-
-              <table className="w-full text-right text-[14px] border border-[var(--color-line)]">
-                <thead className="bg-[var(--color-surface-subtle)] border-b border-[var(--color-line)]">
-                  <tr>
-                    <th scope="col" className="p-2">المادة</th>
-                    <th scope="col" className="p-2 text-center">الكمية</th>
-                    <th scope="col" className="p-2 text-left">السعر</th>
-                    <th scope="col" className="p-2 text-left">المجموع</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[var(--color-line)]">
-                  {receiptInvoice.lines.map((l, idx) => (
-                    <tr key={`${l.productId}_${idx}`}>
-                      <td className="p-2 font-medium">
-                        {products.find((p) => p.id === l.productId)?.name || l.productId}
-                      </td>
-                      <td className="p-2 text-center num-tabular">{l.quantity}</td>
-                      <td className="p-2 text-left num-tabular">{formatWesternInt(l.unitPrice)}</td>
-                      <td className="p-2 text-left font-bold num-tabular">
-                        {formatWesternInt(l.total)}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-
-              <div className="flex items-center justify-between pt-2 border-t border-[var(--color-line)] text-[16px] font-bold">
-                <span>الإجمالي المستلم:</span>
-                <span className="num-tabular text-[var(--color-primary-strong)]">
-                  {formatWesternInt(receiptInvoice.total)} د.ع
-                </span>
-              </div>
-
-              {receiptInvoice.qrToken && (
-                <div className="pt-3 border-t border-[var(--color-line)] flex items-center justify-between gap-3">
-                  <div className="text-[12px] text-[var(--color-muted)]">
-                    <div className="font-semibold text-[var(--color-ink)]">
-                      امسح الرمز للتحقق من الفاتورة
-                    </div>
-                    <div className="num-tabular">/verify/{receiptInvoice.qrToken}</div>
-                  </div>
-                  <QrCodeSvg
-                    value={`${typeof window !== 'undefined' ? window.location.origin : ''}/verify/${receiptInvoice.qrToken}`}
-                    size={76}
-                  />
-                </div>
-              )}
             </div>
-
-            <div className="flex justify-end gap-2.5 pt-2">
-              <Button variant="secondary" onClick={() => setReceiptInvoice(null)}>
-                {AR_STRINGS.pos.newSale}
-              </Button>
-              <Button
-                variant="primary"
-                onClick={() => window.print()}
-                leftIcon={<Printer className="w-5 h-5" strokeWidth={1.75} />}
-              >
-                طباعة الإيصال
-              </Button>
-            </div>
-          </div>
-        )}
+          );
+        })()}
       </Modal>
     </div>
   );

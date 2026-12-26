@@ -23,6 +23,7 @@ import {
   Upload,
 } from 'lucide-react';
 import type { UnexpectedErrorEntry } from '../../data/unexpectedErrorLog';
+import { getStorageUsageSummary, StorageUsageSummary } from '../../data/indexedDbVault';
 import {
   DEFAULT_SUSPICIOUS_RULES,
   normalizeSuspiciousRules,
@@ -30,15 +31,18 @@ import {
 import { SuspiciousActivitySettings } from '../../domain/types';
 import { services } from '../../services';
 import { useAuth } from '../context/AuthContext';
+import { useNavigationIntent } from '../context/NavigationIntentContext';
 import { useToast } from '../context/ToastContext';
 import { AR_STRINGS } from '../strings/ar';
 import { Button } from '../components/Button';
 import { Input } from '../components/Input';
+import { PageHeader } from '../components/PageHeader';
 import { CardSkeleton } from '../components/Skeletons';
 import { StatusBadge } from '../components/StatusBadge';
 
 export const Settings: React.FC = () => {
   const { user, office, refreshAuth } = useAuth();
+  const { intent, consumeIntent } = useNavigationIntent();
   const { showToast } = useToast();
   const fileInputRef = useRef<HTMLInputElement>(null);
   const licenseInputRef = useRef<HTMLInputElement>(null);
@@ -70,6 +74,16 @@ export const Settings: React.FC = () => {
   const [formError, setFormError] = useState<string | null>(null);
   const [unexpectedErrors, setUnexpectedErrors] = useState<UnexpectedErrorEntry[]>([]);
   const [isLoadingErrors, setIsLoadingErrors] = useState(false);
+  const [storageUsage, setStorageUsage] = useState<StorageUsageSummary | null>(null);
+
+  const loadStorageUsage = async () => {
+    try {
+      const summary = await getStorageUsageSummary();
+      setStorageUsage(summary);
+    } catch {
+      setStorageUsage(null);
+    }
+  };
 
   const loadUnexpectedErrors = async () => {
     if (!user || (user.role !== 'owner' && user.role !== 'platform_admin')) return;
@@ -100,7 +114,24 @@ export const Settings: React.FC = () => {
 
   useEffect(() => {
     loadUnexpectedErrors();
+    loadStorageUsage();
   }, [user?.id]);
+
+  useEffect(() => {
+    if (!intent || intent.target !== 'settings') return;
+    const consumed = consumeIntent('settings');
+    const targetId =
+      consumed?.subTab === 'backup'
+        ? 'backup-section'
+        : consumed?.subTab === 'errors'
+          ? 'errors-section'
+          : null;
+    if (targetId) {
+      window.setTimeout(() => {
+        document.getElementById(targetId)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }, 120);
+    }
+  }, [intent, consumeIntent]);
 
   const handleClearUnexpectedErrors = async () => {
     if (!user) return;
@@ -212,22 +243,26 @@ export const Settings: React.FC = () => {
   const handleLicenseFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file || !user) return;
+    const maxBytes = 5 * 1024 * 1024;
+    if (file.size > maxBytes) {
+      showToast('حجم ملف الترخيص يتجاوز الحد الأقصى المسموح به (5 ميجابايت).', 'error');
+      e.target.value = '';
+      return;
+    }
     setIsUploadingLicense(true);
     try {
-      let fileDataUrl: string | undefined;
-      if (file.size <= 350 * 1024 && file.type.startsWith('image/')) {
-        fileDataUrl = await new Promise<string>((resolve) => {
-          const reader = new FileReader();
-          reader.onload = () => resolve(String(reader.result || ''));
-          reader.onerror = () => resolve('');
-          reader.readAsDataURL(file);
-        });
-      }
+      const fileDataUrl = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result || ''));
+        reader.onerror = () => reject(new Error('تعذر قراءة ملف الترخيص.'));
+        reader.readAsDataURL(file);
+      });
       await services.uploadMerchantLicense(user, {
         fileName: file.name,
-        fileDataUrl: fileDataUrl || undefined,
+        fileDataUrl,
       });
       await refreshAuth();
+      await loadStorageUsage();
       showToast('تم رفع ملف الترخيص وإشعار مشرف المنصة للمراجعة والاعتماد بنجاح', 'success');
     } catch (err: any) {
       showToast(err.message || 'تعذر رفع ملف الترخيص.', 'error');
@@ -260,12 +295,10 @@ export const Settings: React.FC = () => {
 
   return (
     <div className="space-y-6 max-w-5xl mx-auto" dir="rtl">
-      <div className="pb-4 border-b border-[var(--color-line)]">
-        <h1 className="clinical-heading-1">{AR_STRINGS.settings.title}</h1>
-        <p className="text-[14px] text-[var(--color-muted)] mt-1 clinical-prose">
-          {AR_STRINGS.settings.subtitle}
-        </p>
-      </div>
+      <PageHeader
+        title={AR_STRINGS.settings.title}
+        summary={AR_STRINGS.settings.subtitle}
+      />
 
       <form onSubmit={handleSave} noValidate className="space-y-6">
         {formError && (
@@ -496,7 +529,7 @@ export const Settings: React.FC = () => {
         </section>
 
         {/* Section 4: Backup & Restore */}
-        <section className="clinical-card p-6 space-y-4">
+        <section id="backup-section" className="clinical-card p-6 space-y-4 scroll-mt-24">
           <h2 className="clinical-heading-3 flex items-center gap-2 pb-3 border-b border-[var(--color-line)]">
             <ShieldCheck className="w-5 h-5 text-[var(--color-primary)]" strokeWidth={1.75} />
             <span>النسخ الاحتياطي واستعادة البيانات</span>
@@ -505,6 +538,63 @@ export const Settings: React.FC = () => {
           <p className="text-[14px] text-[var(--color-muted)] clinical-prose">
             يتيح لك النظام تصدير جميع بيانات المكتب (المواد، الدفعات، الفواتير، الحسابات، والقيود) بصيغة JSON، أو استعادتها بعد فحص سلامة البنية.
           </p>
+
+          {storageUsage && (
+            <div className="p-4 rounded-[var(--radius-control)] bg-[var(--color-surface-subtle)] border border-[var(--color-line)] space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-[14px]">
+                <span className="font-semibold text-[var(--color-ink)]">استهلاك مساحة التخزين المحلية</span>
+                <span className="num-tabular font-semibold text-[var(--color-ink)]">
+                  {(storageUsage.localStorageUsedBytes / (1024 * 1024)).toFixed(2)} MB /{' '}
+                  {(storageUsage.localStorageQuotaBytes / (1024 * 1024)).toFixed(0)} MB (
+                  {storageUsage.localStoragePercent}%)
+                </span>
+              </div>
+              <div
+                className="w-full h-2.5 rounded-full bg-[var(--color-line)] overflow-hidden"
+                role="progressbar"
+                aria-valuenow={storageUsage.localStoragePercent}
+                aria-valuemin={0}
+                aria-valuemax={100}
+                aria-label="نسبة استخدام التخزين المحلي"
+              >
+                <div
+                  className={`h-full rounded-full transition-all duration-200 ${
+                    storageUsage.localStoragePercent >= 85
+                      ? 'bg-[var(--color-danger-ink)]'
+                      : storageUsage.warning
+                      ? 'bg-[var(--color-warning-ink)]'
+                      : 'bg-[var(--color-primary)]'
+                  }`}
+                  style={{ width: `${Math.min(100, storageUsage.localStoragePercent)}%` }}
+                />
+              </div>
+              <div className="flex flex-wrap items-center justify-between gap-2 text-[13px] text-[var(--color-muted)]">
+                <span className="num-tabular">
+                  خزنة الملفات والنسخ المؤقتة (IndexedDB):{' '}
+                  {(storageUsage.indexedDbUsedBytes / 1024).toFixed(1)} KB
+                </span>
+                <button
+                  type="button"
+                  onClick={loadStorageUsage}
+                  className="text-[var(--color-primary-strong)] hover:underline cursor-pointer"
+                >
+                  تحديث القياس
+                </button>
+              </div>
+              {storageUsage.warning && (
+                <div
+                  role="alert"
+                  className="p-3 rounded-[var(--radius-control)] bg-[var(--color-warning-bg)] border border-[var(--color-warning-border)] text-[13px] font-semibold text-[var(--color-warning-ink)] flex items-start gap-2"
+                >
+                  <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" strokeWidth={1.75} />
+                  <span>
+                    اقتربت مساحة التخزين المحلية من الامتلاء ({storageUsage.localStoragePercent}%).
+                    يُنصح بتصدير نسخة احتياطية JSON الآن.
+                  </span>
+                </div>
+              )}
+            </div>
+          )}
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div className="p-4 rounded-[var(--radius-control)] bg-[var(--color-primary-soft)]/50 border border-[var(--color-primary)]/35 flex flex-col justify-between gap-3">
@@ -760,7 +850,7 @@ export const Settings: React.FC = () => {
       </form>
 
       {/* Section 6: Unexpected Runtime Errors Log */}
-      <section className="clinical-card p-6 space-y-4" data-testid="unexpected-errors-section">
+      <section id="errors-section" className="clinical-card p-6 space-y-4 scroll-mt-24" data-testid="unexpected-errors-section">
         <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-[var(--color-line)]">
           <div>
             <h2 className="clinical-heading-3 flex items-center gap-2">

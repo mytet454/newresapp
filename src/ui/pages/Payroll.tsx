@@ -2,7 +2,7 @@
  * src/ui/pages/Payroll.tsx
  * Clinical Ledger Monthly Payroll Screen (Owner & Accountant only):
  * - Tab 1: مسير الشهر — edit per-employee bonuses/advances/deductions, see live net pay, post balanced monthly entry
- * - Tab 2: سجل مسيرات الرواتب — history + printable A4 RTL payroll sheet (#printable-section)
+ * - Tab 2: سجل مسيرات الرواتب — history + printable A4 RTL payroll sheet (PayrollSheetPrint + usePrint())
  * - Tab 3: ملفات رواتب الكادر — add/edit employee salary profiles
  */
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -32,6 +32,8 @@ import { EmptyState } from '../components/EmptyState';
 import { Input } from '../components/Input';
 import { Modal } from '../components/Modal';
 import { MoneyInput } from '../components/MoneyInput';
+import { PageHeader } from '../components/PageHeader';
+import { InlineErrorCard } from '../components/PageStateCards';
 import { SegmentedControl } from '../components/SegmentedControl';
 import { TableSkeleton } from '../components/Skeletons';
 import { KpiTile } from '../components/StatCard';
@@ -47,8 +49,11 @@ interface LineOverride {
   deductions: number;
 }
 
-export const Payroll: React.FC = () => {
+import { PayrollSheetPrint, usePrint } from '../print';
+
+export const Payroll: React.FC<{ embedded?: boolean }> = ({ embedded = false }) => {
   const { user, office } = useAuth();
+  const { print } = usePrint();
   const { showToast } = useToast();
   const { isSimple } = useUiMode();
 
@@ -362,22 +367,33 @@ export const Payroll: React.FC = () => {
 
   return (
     <div className="space-y-6" dir="rtl">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-[var(--color-line)]">
-        <div>
-          <h1 className="clinical-heading-1">{AR_STRINGS.payroll.title}</h1>
-          <p className="text-[14px] text-[var(--color-muted)] mt-1 clinical-prose">
-            {AR_STRINGS.payroll.subtitle}
-          </p>
+      {embedded ? (
+        <div className="flex items-center justify-between gap-3">
+          <p className="text-[14px] text-[var(--color-muted)]">{AR_STRINGS.payroll.subtitle}</p>
+          <Button
+            variant="secondary"
+            size="sm"
+            onClick={openNewProfileModal}
+            leftIcon={<Plus className="w-4 h-4" strokeWidth={1.75} />}
+          >
+            {AR_STRINGS.payroll.addProfile}
+          </Button>
         </div>
-
-        <Button
-          variant="secondary"
-          onClick={openNewProfileModal}
-          leftIcon={<Plus className="w-5 h-5" strokeWidth={1.75} />}
-        >
-          {AR_STRINGS.payroll.addProfile}
-        </Button>
-      </div>
+      ) : (
+        <PageHeader
+          title={AR_STRINGS.payroll.title}
+          summary={AR_STRINGS.payroll.subtitle}
+          primaryAction={
+            <Button
+              variant="secondary"
+              onClick={openNewProfileModal}
+              leftIcon={<Plus className="w-5 h-5" strokeWidth={1.75} />}
+            >
+              {AR_STRINGS.payroll.addProfile}
+            </Button>
+          }
+        />
+      )}
 
       <Tabs
         tabs={[
@@ -404,22 +420,11 @@ export const Payroll: React.FC = () => {
       />
 
       {loadError ? (
-        <div
-          role="alert"
-          className="clinical-card p-6 border border-[var(--color-danger-border)] bg-[var(--color-danger-bg)]/40 flex items-center justify-between gap-4"
-        >
-          <span className="text-[14px] font-semibold text-[var(--color-danger-ink)]">
-            {loadError}
-          </span>
-          <Button
-            variant="secondary"
-            size="sm"
-            onClick={loadData}
-            leftIcon={<RefreshCw className="w-4 h-4" strokeWidth={1.75} />}
-          >
-            إعادة المحاولة
-          </Button>
-        </div>
+        <InlineErrorCard
+          title="تعذر تحميل مسيرات الرواتب"
+          message={loadError}
+          onRetry={loadData}
+        />
       ) : loading ? (
         <TableSkeleton rows={6} />
       ) : activeTab === 'run' ? (
@@ -779,130 +784,55 @@ export const Payroll: React.FC = () => {
         title={`كشف مسير الرواتب — ${runToPrint?.monthKey || ''}`}
         maxWidth="xl"
       >
-        {runToPrint && (
-          <div className="space-y-4">
-            <div className="flex items-center justify-between p-3 bg-[var(--color-primary-soft)] border border-[var(--color-primary)] rounded-[var(--radius-control)] text-[14px] text-[var(--color-primary-strong)]">
-              <span>كشف رواتب رسمي منسق للطباعة باللغة العربية A4.</span>
-              <Button
-                variant="primary"
-                size="sm"
-                onClick={() => window.print()}
-                leftIcon={<Printer className="w-4 h-4" strokeWidth={1.75} />}
-              >
-                طباعة الآن
-              </Button>
-            </div>
-
-            <div
-              id="printable-section"
-              className="p-8 bg-white border border-[var(--color-line)] rounded-[var(--radius-control)] text-[var(--color-ink)] space-y-6"
-              dir="rtl"
-              lang="ar"
-            >
-              <div className="flex items-center justify-between border-b-2 border-[var(--color-ink)] pb-4">
-                <div>
-                  <h1 className="text-[20px] font-bold">{office?.name || 'مكتب المستلزمات الطبية'}</h1>
-                  <p className="text-[14px] text-[var(--color-muted)] mt-1">
-                    {office?.city || 'بغداد'} | هاتف:{' '}
-                    <span className="num-tabular">{office?.phone}</span>
-                  </p>
-                </div>
-                <div className="text-left text-[14px]">
-                  <div className="font-bold">كشف صرف الرواتب الشهرية</div>
-                  <div className="font-semibold text-[var(--color-primary-strong)] num-tabular">
-                    الشهر: {runToPrint.monthKey}
-                  </div>
-                  <div className="text-[var(--color-muted)] num-tabular">
-                    التاريخ: {runToPrint.date.slice(0, 10)}
-                  </div>
-                </div>
+        {runToPrint && (() => {
+          const printDoc = (
+            <PayrollSheetPrint
+              office={office}
+              monthKey={runToPrint.monthKey}
+              date={runToPrint.date}
+              lines={runToPrint.lines}
+              totalBaseSalary={runToPrint.totalBaseSalary}
+              totalBonuses={runToPrint.totalBonuses}
+              totalAdvances={runToPrint.totalAdvances}
+              totalDeductions={runToPrint.totalDeductions}
+              totalNetPay={runToPrint.totalNetPay}
+              preparedByName={user?.name}
+            />
+          );
+          const triggerPrint = () => {
+            void print(printDoc, { title: `مسير الرواتب - ${runToPrint.monthKey}` });
+          };
+          return (
+            <div className="space-y-4">
+              <div className="flex items-center justify-between p-3 bg-[var(--color-primary-soft)] border border-[var(--color-primary)] rounded-[var(--radius-control)] text-[14px] text-[var(--color-primary-strong)]">
+                <span>كشف رواتب رسمي منسق للطباعة باللغة العربية A4.</span>
+                <Button
+                  variant="primary"
+                  size="sm"
+                  onClick={triggerPrint}
+                  leftIcon={<Printer className="w-4 h-4" strokeWidth={1.75} />}
+                >
+                  طباعة الآن
+                </Button>
               </div>
 
-              <table className="w-full text-right text-[14px] border border-[var(--color-line)]">
-                <thead className="bg-[var(--color-surface-subtle)] border-b border-[var(--color-line)] font-bold">
-                  <tr>
-                    <th scope="col" className="p-2.5 border-l border-[var(--color-line)]">
-                      الموظف
-                    </th>
-                    <th scope="col" className="p-2.5 border-l border-[var(--color-line)] text-left">
-                      الأساسي
-                    </th>
-                    <th scope="col" className="p-2.5 border-l border-[var(--color-line)] text-left">
-                      المكافآت
-                    </th>
-                    <th scope="col" className="p-2.5 border-l border-[var(--color-line)] text-left">
-                      السلف
-                    </th>
-                    <th scope="col" className="p-2.5 border-l border-[var(--color-line)] text-left">
-                      الاستقطاعات
-                    </th>
-                    <th scope="col" className="p-2.5 text-left">
-                      الصافي (د.ع)
-                    </th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[var(--color-line)]">
-                  {runToPrint.lines.map((l) => (
-                    <tr key={l.profileId}>
-                      <td className="p-2.5 border-l border-[var(--color-line)]">
-                        <span className="font-semibold block">{l.employeeName}</span>
-                        <span className="text-[12px] text-[var(--color-muted)]">{l.roleTitle}</span>
-                      </td>
-                      <td className="p-2.5 border-l border-[var(--color-line)] text-left num-tabular">
-                        {formatWesternInt(l.baseSalary)}
-                      </td>
-                      <td className="p-2.5 border-l border-[var(--color-line)] text-left num-tabular">
-                        {formatWesternInt(l.bonuses)}
-                      </td>
-                      <td className="p-2.5 border-l border-[var(--color-line)] text-left num-tabular">
-                        {formatWesternInt(l.advances)}
-                      </td>
-                      <td className="p-2.5 border-l border-[var(--color-line)] text-left num-tabular">
-                        {formatWesternInt(l.deductions)}
-                      </td>
-                      <td className="p-2.5 text-left font-bold num-tabular">
-                        {formatWesternInt(l.netPay)}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-                <tfoot className="bg-[var(--color-surface-subtle)] border-t-2 border-[var(--color-ink)] font-bold">
-                  <tr>
-                    <td className="p-2.5 border-l border-[var(--color-line)]">الإجمالي</td>
-                    <td className="p-2.5 border-l border-[var(--color-line)] text-left num-tabular">
-                      {formatWesternInt(runToPrint.totalBaseSalary)}
-                    </td>
-                    <td className="p-2.5 border-l border-[var(--color-line)] text-left num-tabular">
-                      {formatWesternInt(runToPrint.totalBonuses)}
-                    </td>
-                    <td className="p-2.5 border-l border-[var(--color-line)] text-left num-tabular">
-                      {formatWesternInt(runToPrint.totalAdvances)}
-                    </td>
-                    <td className="p-2.5 border-l border-[var(--color-line)] text-left num-tabular">
-                      {formatWesternInt(runToPrint.totalDeductions)}
-                    </td>
-                    <td className="p-2.5 text-left num-tabular">
-                      {formatWesternInt(runToPrint.totalNetPay)} د.ع
-                    </td>
-                  </tr>
-                </tfoot>
-              </table>
-            </div>
+              {printDoc}
 
-            <div className="flex justify-end gap-3 pt-2">
-              <Button variant="secondary" onClick={() => setRunToPrint(null)}>
-                {AR_STRINGS.common.back}
-              </Button>
-              <Button
-                variant="primary"
-                onClick={() => window.print()}
-                leftIcon={<Printer className="w-4 h-4" strokeWidth={1.75} />}
-              >
-                طباعة
-              </Button>
+              <div className="flex justify-end gap-3 pt-2">
+                <Button variant="secondary" onClick={() => setRunToPrint(null)}>
+                  {AR_STRINGS.common.back}
+                </Button>
+                <Button
+                  variant="primary"
+                  onClick={triggerPrint}
+                  leftIcon={<Printer className="w-4 h-4" strokeWidth={1.75} />}
+                >
+                  طباعة
+                </Button>
+              </div>
             </div>
-          </div>
-        )}
+          );
+        })()}
       </Modal>
     </div>
   );

@@ -6,6 +6,7 @@
  * - Unguessable QR verification token generation & strict 4-field projection
  * - Balance Sheet, Cash Flow, Customer Ageing, Top Customers, Top Products
  */
+import { secureRandomHex } from '../utils/random';
 import {
   Account,
   AppError,
@@ -43,16 +44,7 @@ function normalizeEndTs(dateStr?: string): number {
  * Generates an unguessable QR verification token for invoices.
  */
 export function generateQrToken(): string {
-  const gCrypto = typeof globalThis !== 'undefined' ? (globalThis as { crypto?: Crypto }).crypto : undefined;
-  if (gCrypto && typeof gCrypto.getRandomValues === 'function') {
-    const bytes = new Uint8Array(16);
-    gCrypto.getRandomValues(bytes);
-    const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
-    return `qr_${hex}`;
-  }
-  const randA = Math.random().toString(36).slice(2, 12);
-  const randB = Math.random().toString(36).slice(2, 12);
-  return `qr_${Date.now().toString(36)}_${randA}${randB}`;
+  return `qr_${secureRandomHex(16)}`;
 }
 
 /**

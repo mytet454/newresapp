@@ -21,7 +21,7 @@ import {
   normalizeScannedInvoiceDraft,
   updateScannedLine,
 } from '../ai/invoiceScanner';
-import { runDeterministicAssistantTurn } from '../ai/assistant';
+import { runDeterministicAssistantTurn as rawRunDeterministicAssistantTurn } from '../ai/assistant';
 import {
   isSessionExpired,
   sanitizeCsvCell,
@@ -39,7 +39,8 @@ import {
   getDefaultUiModeForRole,
 } from '../domain/simpleMode';
 import { unexpectedErrorLog } from '../data/unexpectedErrorLog';
-import { checkPermission, services } from '../services';
+import { checkPermission, services as rawServices } from '../services';
+import { APP_CONFIG } from '../config/appConfig';
 import { createInitialSeedData } from '../data/seed';
 import { repository } from '../data/repository';
 
@@ -53,11 +54,95 @@ export interface TestResult {
 }
 
 export async function runStep1SelfTests(): Promise<TestResult[]> {
-  const results: TestResult[] = [];
-  const previousSnapshot = repository.getSnapshot();
-  repository.commit(createInitialSeedData());
+  return repository.runIsolated(
+    async () => {
+      const results: TestResult[] = [];
+      const prevDemoMode = APP_CONFIG.demoMode;
+      APP_CONFIG.demoMode = true;
 
-  try {
+      const passwordBook = new Map<string, string>();
+      const PASSTHROUGH_METHODS = new Set([
+        'login',
+        'logout',
+        'getCurrentUser',
+        'resetAllData',
+        'resetSecurityLimitersForTest',
+        'verifyInvoiceByQrToken',
+        'isMerchantApprovedForMarket',
+        'getPublicOfficeInfo',
+      ]);
+
+      const ensureTestActorSession = async (actor: any): Promise<any> => {
+        if (!actor || typeof actor !== 'object' || typeof actor.id !== 'string') return actor;
+        const snap = repository.getSnapshot();
+        const live = snap.users.find((u) => u.id === actor.id);
+        if (!live) return actor; // Keep unknown/forged actors unauthenticated
+        const current = await rawServices.getCurrentUser();
+        if (current && current.id === live.id) return actor;
+        const identifier = live.phone || live.email;
+        if (!identifier) return actor;
+        const pw = passwordBook.get(live.id) || '123456';
+        rawServices.resetSecurityLimitersForTest();
+        const prevAudit = snap.auditLogs.slice();
+        const prevLastLogin = live.lastLoginAt;
+        const prevFailed = live.failedAttempts;
+        const prevLocked = live.lockedUntil;
+        try {
+          await rawServices.login(identifier, pw);
+          const after = repository.getSnapshot();
+          const afterUser = after.users.find((u) => u.id === live.id);
+          if (afterUser) {
+            afterUser.lastLoginAt = prevLastLogin;
+            afterUser.failedAttempts = prevFailed;
+            afterUser.lockedUntil = prevLocked;
+          }
+          after.auditLogs = prevAudit;
+          repository.commit(after);
+        } catch {
+          // Intentionally let the underlying service enforce UNAUTHENTICATED/ACCOUNT_LOCKED/EXPIRED
+        }
+        return actor;
+      };
+
+      const runDeterministicAssistantTurn: typeof rawRunDeterministicAssistantTurn = async (
+        actor,
+        ...rest
+      ) => {
+        await ensureTestActorSession(actor);
+        return rawRunDeterministicAssistantTurn(actor, ...rest);
+      };
+
+      const services: typeof rawServices = new Proxy(rawServices, {
+        get(target, prop, receiver) {
+          const orig = Reflect.get(target, prop, receiver);
+          if (typeof orig !== 'function') return orig;
+          const name = String(prop);
+          if (PASSTHROUGH_METHODS.has(name)) {
+            return orig.bind(target);
+          }
+          return async (...args: any[]) => {
+            if (args.length > 0 && args[0] && typeof args[0] === 'object' && 'role' in args[0]) {
+              await ensureTestActorSession(args[0]);
+            }
+            const result = await orig.apply(target, args);
+            if (name === 'createEmployee' && result?.id && typeof args[1]?.passwordPlain === 'string') {
+              passwordBook.set(result.id, args[1].passwordPlain);
+            }
+            return result;
+          };
+        },
+      });
+
+      const loginSeed = async (phone: string, password = '123456'): Promise<User> => {
+        rawServices.resetSecurityLimitersForTest();
+        const res = await rawServices.login(phone, password);
+        if (!res.user) {
+          throw new Error(`تعذر تسجيل الدخول التجريبي للمستخدم ${phone}`);
+        }
+        return res.user;
+      };
+
+      try {
 
   // ==========================================
   // Test 1: Role screen visibility
@@ -132,8 +217,7 @@ export async function runStep1SelfTests(): Promise<TestResult[]> {
   // ==========================================
   const start2 = performance.now();
   try {
-    const memoryDb = createInitialSeedData();
-    const whUser = memoryDb.users.find((u) => u.role === 'warehouse_keeper')!;
+    const whUser = await loginSeed('07703333333');
     const details: string[] = [];
 
     details.push(`محاكاة محاولة أمين المستودع (${whUser.name}) استدعاء دالة محاسبية محمية`);
@@ -178,8 +262,7 @@ export async function runStep1SelfTests(): Promise<TestResult[]> {
   // ==========================================
   const start3 = performance.now();
   try {
-    const memoryDb = createInitialSeedData();
-    const basraUser = memoryDb.users.find((u) => u.officeId === 'office_basra')!;
+    const basraUser = await loginSeed('07801111111');
     const details: string[] = [];
 
     details.push(`محاكاة محاولة مستخدم البصرة (${basraUser.name} - office_basra) قراءة وتعديل سجلات بغداد (office_baghdad)`);
@@ -4935,8 +5018,11 @@ export async function runStep1SelfTests(): Promise<TestResult[]> {
   }
 
   return results;
-  } finally {
-    repository.commit(previousSnapshot);
-  }
+      } finally {
+        APP_CONFIG.demoMode = prevDemoMode;
+      }
+    },
+    { initialData: createInitialSeedData() }
+  );
 }
 

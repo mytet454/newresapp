@@ -3,8 +3,10 @@
  * Clinical Ledger Toast notification provider and NavigationIntent wrapper.
  */
 import '../styles/tokens.css';
-import React, { createContext, useContext, useState, useCallback } from 'react';
+import React, { createContext, useContext, useState, useCallback, useEffect } from 'react';
 import { CheckCircle2, AlertCircle, Info, X } from 'lucide-react';
+import { repository } from '../../data/repository';
+import { secureRandomId } from '../../utils/random';
 import { NavigationIntentProvider } from './NavigationIntentContext';
 
 export type ToastType = 'success' | 'error' | 'info';
@@ -25,13 +27,19 @@ export const ToastProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const [toasts, setToasts] = useState<ToastItem[]>([]);
 
   const showToast = useCallback((message: string, type: ToastType = 'info') => {
-    const id = 'toast_' + Date.now() + Math.random().toString(36).slice(2, 6);
+    const id = secureRandomId('toast', '', 6);
     setToasts((prev) => [...prev, { id, message, type }]);
 
     setTimeout(() => {
       setToasts((prev) => prev.filter((t) => t.id !== id));
     }, 4500);
   }, []);
+
+  useEffect(() => {
+    return repository.subscribeStorageError((err) => {
+      showToast(err.message, 'error');
+    });
+  }, [showToast]);
 
   const removeToast = (id: string) => {
     setToasts((prev) => prev.filter((t) => t.id !== id));
@@ -43,19 +51,16 @@ export const ToastProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         {children}
       </NavigationIntentProvider>
       <div
-        className="fixed bottom-20 md:bottom-5 left-4 right-4 md:right-auto md:left-5 z-50 flex flex-col gap-2 md:max-w-sm pointer-events-none"
+        className="fixed bottom-20 md:bottom-5 left-4 right-4 md:right-auto md:left-5 z-[var(--z-toast)] flex flex-col gap-2 md:max-w-sm pointer-events-none"
         dir="rtl"
         aria-live="polite"
         aria-atomic="true"
       >
         {toasts.map((toast) => {
           const styleMap = {
-            success:
-              'bg-[var(--color-surface)] text-[var(--color-ink)] border-[var(--color-success-border)]',
-            error:
-              'bg-[var(--color-surface)] text-[var(--color-ink)] border-[var(--color-danger-border)]',
-            info:
-              'bg-[var(--color-surface)] text-[var(--color-ink)] border-[var(--color-primary)]',
+            success: 'text-[var(--color-ink)] border-[var(--color-success-border)]',
+            error: 'text-[var(--color-ink)] border-[var(--color-danger-border)]',
+            info: 'text-[var(--color-ink)] border-[var(--color-primary)]',
           };
 
           const iconWrapMap = {
@@ -65,7 +70,7 @@ export const ToastProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           };
 
           const icons = {
-            success: <CheckCircle2 className="w-5 h-5" strokeWidth={1.75} />,
+            success: <CheckCircle2 className="w-5 h-5 w1-check-pulse" strokeWidth={1.75} />,
             error: <AlertCircle className="w-5 h-5" strokeWidth={1.75} />,
             info: <Info className="w-5 h-5" strokeWidth={1.75} />,
           };
@@ -74,7 +79,7 @@ export const ToastProvider: React.FC<{ children: React.ReactNode }> = ({ childre
             <div
               key={toast.id}
               role="status"
-              className={`flex items-center justify-between gap-3 px-4 py-3 border pointer-events-auto clinical-dialog ${styleMap[toast.type]}`}
+              className={`flex items-center justify-between gap-3 px-4 py-3 border pointer-events-auto clinical-glass clinical-toast-in rounded-[var(--radius-card)] shadow-[var(--shadow-level-5)] ${styleMap[toast.type]}`}
             >
               <div className="flex items-center gap-3 min-w-0">
                 <span

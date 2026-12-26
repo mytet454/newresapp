@@ -1,5 +1,6 @@
 import React, { createContext, useCallback, useContext, useRef, useState } from 'react';
 import { NavItemKey } from '../../domain/types';
+import { secureRandomInt } from '../../utils/random';
 
 export interface NavigationIntent {
   target: NavItemKey;
@@ -44,7 +45,7 @@ export const NavigationIntentProvider: React.FC<{ children: React.ReactNode }> =
       const nextIntent: NavigationIntent = {
         target,
         ...options,
-        nonce: Date.now() + Math.random(),
+        nonce: Date.now() * 1000 + secureRandomInt(0, 1000),
       };
       setIntent(nextIntent);
       if (navigatorRef.current) {

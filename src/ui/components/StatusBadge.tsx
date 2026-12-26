@@ -39,23 +39,17 @@ export const StatusBadge: React.FC<StatusBadgeProps> = ({
   className = '',
 }) => {
   const sizeClasses: Record<'sm' | 'md', string> = {
-    sm: 'text-[14px] px-2.5 py-0.5 gap-1.5',
+    sm: 'text-[13px] px-2.5 py-0.5 gap-1.5',
     md: 'text-[14px] px-3 py-1 gap-1.5',
   };
 
   const variantClasses: Record<StatusBadgeVariant, string> = {
-    success:
-      'bg-[var(--color-success-bg)] text-[var(--color-success-ink)] border border-[var(--color-success-border)]',
-    warning:
-      'bg-[var(--color-warning-bg)] text-[var(--color-warning-ink)] border border-[var(--color-warning-border)]',
-    danger:
-      'bg-[var(--color-danger-bg)] text-[var(--color-danger-ink)] border border-[var(--color-danger-border)]',
-    info:
-      'bg-[var(--color-primary-soft)] text-[var(--color-primary-strong)] border border-[var(--color-primary)]',
-    teal:
-      'bg-[var(--color-primary-soft)] text-[var(--color-primary-strong)] border border-[var(--color-primary)]',
-    neutral:
-      'bg-[var(--color-surface-subtle)] text-[var(--color-ink)] border border-[var(--color-control-border)]',
+    success: 'bg-success-bg text-success-ink border border-success-border',
+    warning: 'bg-warning-bg text-warning-ink border border-warning-border',
+    danger: 'bg-danger-bg text-danger-ink border border-danger-border',
+    info: 'bg-primary-soft text-primary-strong border border-primary/50',
+    teal: 'bg-primary-soft text-primary-strong border border-primary/50',
+    neutral: 'bg-surface-subtle text-ink border border-control-border',
   };
 
   return (

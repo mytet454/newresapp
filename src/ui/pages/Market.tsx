@@ -51,6 +51,7 @@ import { OrderChatDrawer, OrderChatTarget } from '../components/OrderChatDrawer'
 import { MarketComplaintsSection } from './MarketComplaintsSection';
 import { MarketFavoritesSection } from './MarketFavoritesSection';
 import { MarketOrdersSection } from './MarketOrdersSection';
+import { TiltCard } from '../components/TiltCard';
 import { services } from '../../services';
 import { useAuth } from '../context/AuthContext';
 import { useNavigationIntent } from '../context/NavigationIntentContext';
@@ -60,8 +61,10 @@ import { formatWesternInt, MoneyText } from '../utils/formatMoney';
 import { Button } from '../components/Button';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { Column, DataTable } from '../components/DataTable';
+import { Drawer } from '../components/Drawer';
 import { EmptyState } from '../components/EmptyState';
 import { Input, Textarea } from '../components/Input';
+import { PageHeader } from '../components/PageHeader';
 import { Modal } from '../components/Modal';
 import { MoneyInput } from '../components/MoneyInput';
 import { SearchableSelect } from '../components/SearchableSelect';
@@ -128,6 +131,7 @@ export const Market: React.FC = () => {
 
   // Accept Offer confirmation + result
   const [offerToAccept, setOfferToAccept] = useState<Offer | null>(null);
+  const [drawerOffer, setDrawerOffer] = useState<Offer | null>(null);
   const [isAccepting, setIsAccepting] = useState(false);
   const [acceptedInvoiceBanner, setAcceptedInvoiceBanner] = useState<{
     invoiceNumber: string;
@@ -921,17 +925,20 @@ export const Market: React.FC = () => {
                     offer.status === 'pending';
 
                   return (
-                    <article
+                    <TiltCard
                       key={offer.id}
-                      data-testid={`offer-card-${offer.id}`}
-                      className={`clinical-card p-5 flex flex-col justify-between gap-4 border ${
+                      className={`clinical-card border ${
                         offer.status === 'accepted'
-                          ? 'border-[var(--color-success-ink)]'
+                          ? 'border-success-ink'
                           : isCheapest
-                          ? 'border-[var(--color-primary)]'
-                          : 'border-[var(--color-line)]'
+                          ? 'border-primary ring-2 ring-primary/15'
+                          : 'border-line'
                       }`}
                     >
+                      <article
+                        data-testid={`offer-card-${offer.id}`}
+                        className="p-5 flex flex-col justify-between gap-4 h-full"
+                      >
                       <div className="space-y-3">
                         <div className="flex flex-wrap items-start justify-between gap-2">
                           <div className="min-w-0">
@@ -958,24 +965,14 @@ export const Market: React.FC = () => {
                           </div>
                         </div>
 
-                        <div className="p-3.5 rounded-[var(--radius-control)] bg-[var(--color-surface-subtle)] border border-[var(--color-line)] flex items-baseline justify-between gap-2">
-                          <div>
-                            <span className="text-[14px] text-[var(--color-muted)] block">
-                              سعر الوحدة المقدم
-                            </span>
-                            <MoneyText amount={offer.price} size="xl" tone="primary" />
-                          </div>
-                          <div className="text-left">
-                            <span className="text-[14px] text-[var(--color-muted)] block">
-                              إجمالي الطلبية
-                            </span>
-                            <MoneyText amount={orderTotal} size="md" />
-                          </div>
+                        <div className="p-3 rounded-[var(--radius-control)] bg-[var(--color-surface-subtle)] border border-[var(--color-line)] flex items-baseline justify-between gap-2">
+                          <span className="text-[13px] text-[var(--color-muted)]">السعر</span>
+                          <MoneyText amount={offer.price} size="xl" tone="primary" />
                         </div>
 
                         <dl className="grid grid-cols-2 gap-2.5 text-[14px]">
                           <div>
-                            <dt className="text-[var(--color-muted)]">الكمية المتوفرة</dt>
+                            <dt className="text-[var(--color-muted)]">الكمية</dt>
                             <dd className="font-semibold num-tabular text-[var(--color-ink)]">
                               {formatWesternInt(offer.availableQuantity)} وحدة
                             </dd>
@@ -986,25 +983,7 @@ export const Market: React.FC = () => {
                               {offer.deliveryTime}
                             </dd>
                           </div>
-                          <div>
-                            <dt className="text-[var(--color-muted)]">صلاحية العرض</dt>
-                            <dd className="font-semibold num-tabular text-[var(--color-ink)]">
-                              {offer.validity}
-                            </dd>
-                          </div>
-                          <div className="col-span-2">
-                            <dt className="text-[var(--color-muted)]">الصنف المورد</dt>
-                            <dd className="font-semibold text-[var(--color-ink)]">
-                              {offer.productName || detailRequest.productName}
-                            </dd>
-                          </div>
                         </dl>
-
-                        {offer.notes && (
-                          <p className="text-[14px] text-[var(--color-muted)] pt-2 border-t border-[var(--color-line)]">
-                            {offer.notes}
-                          </p>
-                        )}
                       </div>
 
                       <div className="pt-2 border-t border-[var(--color-line)] space-y-2">
@@ -1031,40 +1010,101 @@ export const Market: React.FC = () => {
                           </div>
                         )}
 
-                        <div className="flex items-center gap-2">
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            className="flex-1"
-                            onClick={() =>
-                              setChatTarget({
-                                threadType: 'request',
-                                threadId: detailRequest.id,
-                                officeId: offer.officeId,
-                                title: `محادثة مع ${offer.officeName}`,
-                                subtitle: `حول طلب: ${detailRequest.productName}`,
-                              })
-                            }
-                            leftIcon={<MessageSquare className="w-4 h-4" strokeWidth={1.75} />}
-                          >
-                            {AR_STRINGS.market.chatButton}
-                          </Button>
-                          <Button
-                            variant={favoriteMerchantIds.has(offer.officeId) ? 'primary' : 'ghost'}
-                            size="sm"
-                            onClick={() => handleToggleFavoriteMerchantById(offer.officeId)}
-                            aria-label={`تفضيل ${offer.officeName}`}
-                            leftIcon={<Heart className="w-4 h-4" strokeWidth={1.75} />}
-                          >
-                            {favoriteMerchantIds.has(offer.officeId) ? 'مفضل' : 'تفضيل'}
-                          </Button>
-                        </div>
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          className="w-full"
+                          onClick={() => setDrawerOffer(offer)}
+                        >
+                          التفاصيل
+                        </Button>
                       </div>
-                    </article>
+                      </article>
+                    </TiltCard>
                   );
                 })}
               </div>
             )}
+
+            <Drawer
+              isOpen={Boolean(drawerOffer)}
+              onClose={() => setDrawerOffer(null)}
+              title={drawerOffer ? drawerOffer.officeName : 'تفاصيل العرض'}
+              subtitle={drawerOffer ? drawerOffer.officeCity : undefined}
+            >
+              {drawerOffer && (
+                <div className="space-y-4 text-[14px]">
+                  <div className="p-4 rounded-[var(--radius-control)] bg-[var(--color-surface-subtle)] border border-[var(--color-line)] space-y-2.5">
+                    <div className="flex justify-between">
+                      <span className="text-[var(--color-muted)]">سعر الوحدة:</span>
+                      <MoneyText amount={drawerOffer.price} size="md" tone="primary" />
+                    </div>
+                    <div className="flex justify-between">
+                      <span className="text-[var(--color-muted)]">إجمالي الطلبية:</span>
+                      <MoneyText
+                        amount={drawerOffer.price * detailRequest.quantity}
+                        size="md"
+                      />
+                    </div>
+                    <div className="flex justify-between">
+                      <span className="text-[var(--color-muted)]">الكمية المتوفرة:</span>
+                      <span className="font-semibold num-tabular">
+                        {formatWesternInt(drawerOffer.availableQuantity)} وحدة
+                      </span>
+                    </div>
+                    <div className="flex justify-between">
+                      <span className="text-[var(--color-muted)]">مدة التوصيل:</span>
+                      <span className="font-semibold">{drawerOffer.deliveryTime}</span>
+                    </div>
+                    <div className="flex justify-between">
+                      <span className="text-[var(--color-muted)]">صلاحية العرض:</span>
+                      <span className="font-semibold num-tabular">{drawerOffer.validity}</span>
+                    </div>
+                    <div className="flex justify-between">
+                      <span className="text-[var(--color-muted)]">الصنف المورد:</span>
+                      <span className="font-semibold">
+                        {drawerOffer.productName || detailRequest.productName}
+                      </span>
+                    </div>
+                  </div>
+                  {drawerOffer.notes && (
+                    <div className="space-y-1">
+                      <p className="font-semibold text-[var(--color-ink)]">ملاحظات المكتب</p>
+                      <p className="text-[var(--color-muted)]">{drawerOffer.notes}</p>
+                    </div>
+                  )}
+                  <div className="flex flex-wrap gap-2 pt-2 border-t border-[var(--color-line)]">
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      className="flex-1"
+                      onClick={() => {
+                        const target = drawerOffer;
+                        setDrawerOffer(null);
+                        setChatTarget({
+                          threadType: 'request',
+                          threadId: detailRequest.id,
+                          officeId: target.officeId,
+                          title: `محادثة مع ${target.officeName}`,
+                          subtitle: `حول طلب: ${detailRequest.productName}`,
+                        });
+                      }}
+                      leftIcon={<MessageSquare className="w-4 h-4" strokeWidth={1.75} />}
+                    >
+                      {AR_STRINGS.market.chatButton}
+                    </Button>
+                    <Button
+                      variant={favoriteMerchantIds.has(drawerOffer.officeId) ? 'primary' : 'secondary'}
+                      size="sm"
+                      onClick={() => handleToggleFavoriteMerchantById(drawerOffer.officeId)}
+                      leftIcon={<Heart className="w-4 h-4" strokeWidth={1.75} />}
+                    >
+                      {favoriteMerchantIds.has(drawerOffer.officeId) ? 'مفضل' : 'تفضيل'}
+                    </Button>
+                  </div>
+                </div>
+              )}
+            </Drawer>
           </>
         )}
 
@@ -1101,20 +1141,36 @@ export const Market: React.FC = () => {
 
   return (
     <div className="space-y-6" dir="rtl">
-      {/* Page Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-[var(--color-line)]">
-        <div>
-          <div className="flex items-center gap-2.5">
-            <ShoppingBag className="w-7 h-7 text-[var(--color-primary)]" strokeWidth={1.75} />
-            <h1 className="clinical-heading-1">{AR_STRINGS.market.title}</h1>
-          </div>
-          <p className="text-[14px] text-[var(--color-muted)] mt-1 clinical-prose">
-            {isCustomer ? AR_STRINGS.market.customerSubtitle : AR_STRINGS.market.merchantSubtitle}
-          </p>
-        </div>
-
-        <div className="flex items-center gap-2 shrink-0">
-          {isCustomer ? (
+      <PageHeader
+        title={AR_STRINGS.market.title}
+        summary={
+          isCustomer ? AR_STRINGS.market.customerSubtitle : AR_STRINGS.market.merchantSubtitle
+        }
+        overflowActions={
+          isCustomer
+            ? [
+                {
+                  key: 'favorites',
+                  label: `${AR_STRINGS.market.favoritesTab}${
+                    favorites.length > 0 ? ` (${favorites.length})` : ''
+                  }`,
+                  icon: <Heart className="w-4 h-4" strokeWidth={1.75} />,
+                  onClick: () => setActiveTab('favorites'),
+                },
+              ]
+            : [
+                {
+                  key: 'general_offers',
+                  label: `${AR_STRINGS.market.generalOffersTab}${
+                    generalOffers.length > 0 ? ` (${generalOffers.length})` : ''
+                  }`,
+                  icon: <Tag className="w-4 h-4" strokeWidth={1.75} />,
+                  onClick: () => setActiveTab('general_offers'),
+                },
+              ]
+        }
+        primaryAction={
+          isCustomer ? (
             <Button
               variant="primary"
               onClick={() => setShowNewRequestModal(true)}
@@ -1122,19 +1178,17 @@ export const Market: React.FC = () => {
             >
               {AR_STRINGS.market.newRequest}
             </Button>
-          ) : (
-            !isUnapprovedMerchant && (
-              <Button
-                variant="primary"
-                onClick={() => setShowGenOfferModal(true)}
-                leftIcon={<Plus className="w-5 h-5" strokeWidth={1.75} />}
-              >
-                {AR_STRINGS.market.publishGeneralOffer}
-              </Button>
-            )
-          )}
-        </div>
-      </div>
+          ) : !isUnapprovedMerchant ? (
+            <Button
+              variant="primary"
+              onClick={() => setShowGenOfferModal(true)}
+              leftIcon={<Plus className="w-5 h-5" strokeWidth={1.75} />}
+            >
+              {AR_STRINGS.market.publishGeneralOffer}
+            </Button>
+          ) : undefined
+        }
+      />
 
       {isUnapprovedMerchant && (
         <div
@@ -1172,78 +1226,82 @@ export const Market: React.FC = () => {
         </div>
       )}
 
-      {/* Navigation Tabs */}
-      <Tabs
-        tabs={
-          isCustomer
-            ? [
-                {
-                  key: 'my_requests',
-                  label: AR_STRINGS.market.myRequestsTab,
-                  icon: <Package className="w-5 h-5" strokeWidth={1.75} />,
-                  count: requests.length,
-                },
-                {
-                  key: 'orders',
-                  label: AR_STRINGS.market.ordersTab,
-                  icon: <ClipboardList className="w-5 h-5" strokeWidth={1.75} />,
-                  count: orders.length,
-                },
-                {
-                  key: 'favorites',
-                  label: AR_STRINGS.market.favoritesTab,
-                  icon: <Heart className="w-5 h-5" strokeWidth={1.75} />,
-                  count: favorites.length,
-                },
-                {
-                  key: 'complaints',
-                  label: AR_STRINGS.market.complaintsTab,
-                  icon: <ShieldAlert className="w-5 h-5" strokeWidth={1.75} />,
-                  count: complaints.length,
-                },
-                {
-                  key: 'general_offers',
-                  label: AR_STRINGS.market.generalOffersTab,
-                  icon: <Tag className="w-5 h-5" strokeWidth={1.75} />,
-                  count: generalOffers.length,
-                },
-              ]
-            : [
-                {
-                  key: 'matching_requests',
-                  label: AR_STRINGS.market.matchingRequestsTab,
-                  icon: <Sparkles className="w-5 h-5" strokeWidth={1.75} />,
-                  count: requests.length,
-                },
-                {
-                  key: 'my_offers',
-                  label: AR_STRINGS.market.myOffersTab,
-                  icon: <Send className="w-5 h-5" strokeWidth={1.75} />,
-                  count: myOffers.length,
-                },
-                {
-                  key: 'orders',
-                  label: AR_STRINGS.market.ordersTab,
-                  icon: <ClipboardList className="w-5 h-5" strokeWidth={1.75} />,
-                  count: orders.length,
-                },
-                {
-                  key: 'complaints',
-                  label: AR_STRINGS.market.complaintsTab,
-                  icon: <ShieldAlert className="w-5 h-5" strokeWidth={1.75} />,
-                  count: complaints.length,
-                },
-                {
-                  key: 'general_offers',
-                  label: AR_STRINGS.market.generalOffersTab,
-                  icon: <Tag className="w-5 h-5" strokeWidth={1.75} />,
-                  count: generalOffers.length,
-                },
-              ]
-        }
-        activeKey={activeTab}
-        onChange={setActiveTab}
-      />
+      {/* Navigation Tabs: 4 X2 primary tabs (الطلبات | العروض | الطلبيات | الشكاوى) */}
+      {(isCustomer && activeTab === 'favorites') || (!isCustomer && activeTab === 'general_offers') ? (
+        <div className="flex items-center justify-between gap-3 px-4 py-2.5 rounded-[var(--radius-control)] bg-[var(--color-surface-subtle)] border border-[var(--color-line)]">
+          <span className="text-[14px] font-bold text-[var(--color-ink)]">
+            {isCustomer ? AR_STRINGS.market.favoritesTab : AR_STRINGS.market.generalOffersTab}
+          </span>
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={() => setActiveTab(isCustomer ? 'my_requests' : 'matching_requests')}
+            leftIcon={<ArrowRight className="w-4 h-4" strokeWidth={1.75} />}
+          >
+            الطلبات
+          </Button>
+        </div>
+      ) : (
+        <Tabs
+          tabs={
+            isCustomer
+              ? [
+                  {
+                    key: 'my_requests',
+                    label: 'الطلبات',
+                    icon: <Package className="w-5 h-5" strokeWidth={1.75} />,
+                    count: requests.length || undefined,
+                  },
+                  {
+                    key: 'general_offers',
+                    label: 'العروض',
+                    icon: <Tag className="w-5 h-5" strokeWidth={1.75} />,
+                    count: generalOffers.length || undefined,
+                  },
+                  {
+                    key: 'orders',
+                    label: 'الطلبيات',
+                    icon: <ClipboardList className="w-5 h-5" strokeWidth={1.75} />,
+                    count: orders.length || undefined,
+                  },
+                  {
+                    key: 'complaints',
+                    label: 'الشكاوى',
+                    icon: <ShieldAlert className="w-5 h-5" strokeWidth={1.75} />,
+                    count: complaints.length || undefined,
+                  },
+                ]
+              : [
+                  {
+                    key: 'matching_requests',
+                    label: 'الطلبات',
+                    icon: <Sparkles className="w-5 h-5" strokeWidth={1.75} />,
+                    count: requests.length || undefined,
+                  },
+                  {
+                    key: 'my_offers',
+                    label: 'العروض',
+                    icon: <Send className="w-5 h-5" strokeWidth={1.75} />,
+                    count: myOffers.length || undefined,
+                  },
+                  {
+                    key: 'orders',
+                    label: 'الطلبيات',
+                    icon: <ClipboardList className="w-5 h-5" strokeWidth={1.75} />,
+                    count: orders.length || undefined,
+                  },
+                  {
+                    key: 'complaints',
+                    label: 'الشكاوى',
+                    icon: <ShieldAlert className="w-5 h-5" strokeWidth={1.75} />,
+                    count: complaints.length || undefined,
+                  },
+                ]
+          }
+          activeKey={activeTab}
+          onChange={setActiveTab}
+        />
+      )}
 
       {/* Customer: My Requests List */}
       {isCustomer && activeTab === 'my_requests' && (
@@ -1253,6 +1311,8 @@ export const Market: React.FC = () => {
           keyExtractor={(r) => r.id}
           title="طلبات الشراء الخاصة بحسابك"
           exportFileName="market_my_requests"
+          columnPickerKey="market_my_requests"
+          hideEmptyColumns
           onRowClick={(r) => openRequestDetail(r.id)}
           emptyTitle="لم ترسل أي طلب شراء في السوق بعد"
           emptyDescription="تعرض هذه القائمة طلبات الشراء المرسلة للمكاتب المعتمدة والعروض الواردة عليها. أنشئ أول طلب لمقارنة الأسعار."

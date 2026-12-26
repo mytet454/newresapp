@@ -51,10 +51,15 @@ import { MoneyText } from '../utils/formatMoney';
 import { Button } from '../components/Button';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { Column, DataTable, RowAction } from '../components/DataTable';
+import { EmptyState } from '../components/EmptyState';
+import { ExpiryProgressBar, StockLevelBar } from '../components/ExpiryBar';
 import { Input } from '../components/Input';
 import { Modal } from '../components/Modal';
 import { MoneyInput } from '../components/MoneyInput';
+import { PageHeader } from '../components/PageHeader';
+import { InlineErrorCard } from '../components/PageStateCards';
 import { QuantityInput } from '../components/QuantityInput';
+import { SectionCard } from '../components/SectionCard';
 import { Select } from '../components/Select';
 import { TableSkeleton } from '../components/Skeletons';
 import { KpiTile } from '../components/StatCard';
@@ -62,8 +67,11 @@ import { StatusBadge } from '../components/StatusBadge';
 import { Tabs, TabItem } from '../components/Tabs';
 import { TermHelp } from '../components/TermHelp';
 
+import { TransferPrint, usePrint } from '../print';
+
 export const Inventory: React.FC = () => {
   const { user, office } = useAuth();
+  const { print } = usePrint();
   const { intent, consumeIntent, navigateWithIntent } = useNavigationIntent();
   const { isOnline, queueStockCountOffline } = useOffline();
   const { showToast } = useToast();
@@ -760,53 +768,117 @@ export const Inventory: React.FC = () => {
   const inTransitTransfersCount = stockTransfers.filter((t) => t.status === 'in_transit').length;
   const criticalReordersCount = reorderSuggestions.filter((r) => r.urgency === 'critical').length;
 
+  const allBatches = useMemo(() => {
+    const whMap = new Map(warehouses.map((w) => [w.id, w.name]));
+    return products
+      .flatMap((p) =>
+        (p.batches || []).map((b) => ({
+          id: `${p.id}_${b.id}`,
+          batchId: b.id,
+          productId: p.id,
+          productName: p.name,
+          unit: p.unit,
+          lotNumber: b.lotNumber,
+          expiryDate: b.expiryDate,
+          quantityOnHand: b.quantityOnHand,
+          warehouseId: b.warehouseId,
+          warehouseName:
+            b.warehouseId === '__in_transit__'
+              ? AR_STRINGS.inventory.inTransitLabel
+              : whMap.get(b.warehouseId) || b.warehouseId,
+          product: p,
+        }))
+      )
+      .sort((a, b) => a.expiryDate.localeCompare(b.expiryDate));
+  }, [products, warehouses]);
+
   const tabs: TabItem[] = [
     {
       key: 'products',
-      label: AR_STRINGS.inventory.productsTab,
+      label: 'المنتجات',
       icon: <Package className="w-5 h-5" strokeWidth={1.75} />,
     },
-    ...(!isCashier
-      ? [
-          {
-            key: 'stock_counts',
-            label: AR_STRINGS.inventory.stockCountsTab,
-            icon: <ClipboardCheck className="w-5 h-5" strokeWidth={1.75} />,
-            count: pendingCountApprovals > 0 ? pendingCountApprovals : undefined,
-          },
-          {
-            key: 'transfers',
-            label: AR_STRINGS.inventory.transfersTab,
-            icon: <ArrowLeftRight className="w-5 h-5" strokeWidth={1.75} />,
-            count: inTransitTransfersCount > 0 ? inTransitTransfersCount : undefined,
-          },
-          {
-            key: 'reorder',
-            label: AR_STRINGS.inventory.reorderTab,
-            icon: <TrendingUp className="w-5 h-5" strokeWidth={1.75} />,
-            count: criticalReordersCount > 0 ? criticalReordersCount : undefined,
-          },
-        ]
-      : []),
     {
-      key: 'warehouses',
-      label: AR_STRINGS.inventory.warehousesTab,
-      icon: <Building2 className="w-5 h-5" strokeWidth={1.75} />,
+      key: 'batches',
+      label: 'الدفعات',
+      icon: <Layers className="w-5 h-5" strokeWidth={1.75} />,
+      count: allBatches.length > 0 ? allBatches.length : undefined,
     },
     ...(!isCashier
       ? [
           {
             key: 'movements',
-            label: AR_STRINGS.inventory.movementsTab,
+            label: 'الحركات',
             icon: <History className="w-5 h-5" strokeWidth={1.75} />,
           },
         ]
       : []),
     {
       key: 'alerts',
-      label: AR_STRINGS.inventory.alertsTab,
+      label: 'التنبيهات',
       icon: <AlertTriangle className="w-5 h-5" strokeWidth={1.75} />,
-      count: notifications.filter((n) => !n.read).length,
+      count: notifications.filter((n) => !n.read).length || undefined,
+    },
+  ];
+
+  const SECONDARY_TAB_LABELS: Record<string, string> = {
+    stock_counts: AR_STRINGS.inventory.stockCountsTab,
+    transfers: AR_STRINGS.inventory.transfersTab,
+    reorder: AR_STRINGS.inventory.reorderTab,
+    warehouses: AR_STRINGS.inventory.warehousesTab,
+  };
+  const isSecondaryTab = Boolean(SECONDARY_TAB_LABELS[activeTab]);
+
+  const batchColumns: Column<(typeof allBatches)[number]>[] = [
+    {
+      key: 'lotNumber',
+      header: 'رقم الوجبة',
+      sortable: true,
+      alwaysVisible: true,
+      mobilePriority: 1,
+      searchValue: (item) => `${item.lotNumber} ${item.productName} ${item.warehouseName}`,
+      render: (item) => (
+        <div>
+          <span className="num-tabular font-semibold text-[var(--color-ink)] block">
+            {item.lotNumber}
+          </span>
+          <span className="text-[13px] text-[var(--color-muted)] block">{item.productName}</span>
+        </div>
+      ),
+    },
+    {
+      key: 'expiryDate',
+      header: 'الصلاحية',
+      sortable: true,
+      alwaysVisible: true,
+      mobilePriority: 'status',
+      render: (item) => (
+        <div className="min-w-[160px] space-y-1">
+          <ExpiryProgressBar expiryDate={item.expiryDate} />
+        </div>
+      ),
+    },
+    {
+      key: 'quantityOnHand',
+      header: 'الكمية',
+      sortable: true,
+      alwaysVisible: true,
+      align: 'left',
+      mobilePriority: 2,
+      render: (item) => (
+        <span className="num-tabular font-bold text-[var(--color-ink)]">
+          {item.quantityOnHand} {item.unit}
+        </span>
+      ),
+    },
+    {
+      key: 'warehouseName',
+      header: 'المستودع',
+      sortable: true,
+      mobilePriority: 'hide',
+      render: (item) => (
+        <span className="text-[14px] text-[var(--color-muted)]">{item.warehouseName}</span>
+      ),
     },
   ];
 
@@ -815,12 +887,13 @@ export const Inventory: React.FC = () => {
       key: 'name',
       header: AR_STRINGS.inventory.productName,
       sortable: true,
+      alwaysVisible: true,
       mobilePriority: 1,
       searchValue: (item) => `${item.name} ${item.unit}`,
       render: (item) => (
         <div>
           <p className="font-semibold text-[var(--color-ink)]">{item.name}</p>
-          <p className="text-[14px] text-[var(--color-muted)]">
+          <p className="text-[13px] text-[var(--color-muted)]">
             {item.unit} • {item.batches.length} وجبات
           </p>
         </div>
@@ -828,21 +901,19 @@ export const Inventory: React.FC = () => {
     },
     {
       key: 'quantityOnHand',
-      header: AR_STRINGS.inventory.quantityOnHand,
+      header: 'الكمية المتاحة',
       sortable: true,
+      alwaysVisible: true,
       mobilePriority: 2,
       render: (item) => (
-        <div>
-          <span
-            className={`num-tabular font-bold ${
-              item.isLowStock ? 'text-[var(--color-danger-ink)]' : 'text-[var(--color-ink)]'
-            }`}
-          >
-            {item.quantityOnHand}
-          </span>{' '}
-          <span className="text-[14px] text-[var(--color-muted)]">{item.unit}</span>
+        <div className="space-y-1">
+          <StockLevelBar
+            quantity={item.quantityOnHand}
+            reorderLevel={item.reorderLevel}
+            unit={item.unit}
+          />
           {(item.inTransitQuantity || 0) > 0 && (
-            <span className="block text-[12px] text-[var(--color-warning-ink)] num-tabular mt-0.5">
+            <span className="block text-[12px] text-warning-ink num-tabular">
               ({item.inTransitQuantity} {AR_STRINGS.inventory.inTransitLabel})
             </span>
           )}
@@ -853,6 +924,7 @@ export const Inventory: React.FC = () => {
       key: 'salePrice',
       header: AR_STRINGS.inventory.salePrice,
       sortable: true,
+      alwaysVisible: true,
       align: 'left',
       mobilePriority: 'hide',
       render: (item) => <MoneyText amount={item.salePrice} size="sm" />,
@@ -865,6 +937,7 @@ export const Inventory: React.FC = () => {
             sortable: true,
             align: 'left' as const,
             mobilePriority: 'hide' as const,
+            defaultHidden: true,
             render: (item: ProductStockInfo) => (
               <MoneyText amount={item.purchasePrice} size="sm" tone="muted" />
             ),
@@ -875,8 +948,22 @@ export const Inventory: React.FC = () => {
             sortable: true,
             align: 'left' as const,
             mobilePriority: 'hide' as const,
+            defaultHidden: true,
             render: (item: ProductStockInfo) => (
               <MoneyText amount={item.avgCost} size="sm" tone="primary" />
+            ),
+          },
+          {
+            key: 'reorderLevel',
+            header: AR_STRINGS.inventory.reorderLevel,
+            sortable: true,
+            align: 'left' as const,
+            mobilePriority: 'hide' as const,
+            defaultHidden: true,
+            render: (item: ProductStockInfo) => (
+              <span className="num-tabular text-[14px] text-[var(--color-muted)]">
+                {item.reorderLevel} {item.unit}
+              </span>
             ),
           },
         ]
@@ -884,21 +971,23 @@ export const Inventory: React.FC = () => {
     {
       key: 'status',
       header: AR_STRINGS.inventory.status,
+      alwaysVisible: true,
       mobilePriority: 'status',
       render: (item) => renderProductStatus(item),
     },
   ];
 
-  const getProductActions = (item: ProductStockInfo): RowAction<ProductStockInfo>[] => [
-    {
-      key: 'batches',
-      label: 'فتح ملف المادة والوجبات',
-      icon: <Eye className="w-4 h-4" strokeWidth={1.75} />,
-      onClick: () => {
-        setDetailTab('batches');
-        setDetailProduct(item);
-      },
+  const getPrimaryProductAction = (item: ProductStockInfo): RowAction<ProductStockInfo> => ({
+    key: 'batches',
+    label: 'التفاصيل',
+    icon: <Eye className="w-4 h-4" strokeWidth={1.75} />,
+    onClick: () => {
+      setDetailTab('batches');
+      setDetailProduct(item);
     },
+  });
+
+  const getProductActions = (item: ProductStockInfo): RowAction<ProductStockInfo>[] => [
     {
       key: 'toggle',
       label: item.active ? AR_STRINGS.inventory.deactivate : AR_STRINGS.inventory.activate,
@@ -1163,8 +1252,8 @@ export const Inventory: React.FC = () => {
                         <td className="px-4 py-3 text-[var(--color-muted)]">
                           {warehouses.find((w) => w.id === b.warehouseId)?.name || b.warehouseId}
                         </td>
-                        <td className="px-4 py-3 num-tabular">
-                          {b.expiryDate} ({b.daysToExpiry} يوم)
+                        <td className="px-4 py-3 min-w-[180px]">
+                          <ExpiryProgressBar expiryDate={b.expiryDate} />
                         </td>
                         <td className="px-4 py-3 text-left font-bold num-tabular">
                           {b.quantityOnHand} {detailProduct.unit}
@@ -1212,33 +1301,60 @@ export const Inventory: React.FC = () => {
   // ==========================================
   return (
     <div className="space-y-6" dir="rtl">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-[var(--color-line)]">
-        <div>
-          <h1 className="clinical-heading-1">{AR_STRINGS.inventory.title}</h1>
-          <p className="text-[14px] text-[var(--color-muted)] mt-1 clinical-prose">
-            {AR_STRINGS.inventory.subtitle}
-          </p>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2">
-          {!isCashier && (
-            <Button
-              variant="secondary"
-              onClick={() => {
-                if (products.length > 0 && warehouses.length > 0) {
-                  setBatchProdId(products[0].id);
-                  setBatchWhId(warehouses[0].id);
-                }
-                setBatchErrors({});
-                setShowAddBatchModal(true);
-              }}
-              leftIcon={<Plus className="w-5 h-5" strokeWidth={1.75} />}
-            >
-              {AR_STRINGS.inventory.addBatch}
-            </Button>
-          )}
-
-          {canManageProducts && (
+      <PageHeader
+        title={AR_STRINGS.inventory.title}
+        summary={AR_STRINGS.inventory.subtitle}
+        overflowActions={[
+          ...(!isCashier
+            ? [
+                {
+                  key: 'add_batch',
+                  label: AR_STRINGS.inventory.addBatch,
+                  icon: <Plus className="w-4 h-4" strokeWidth={1.75} />,
+                  onClick: () => {
+                    if (products.length > 0 && warehouses.length > 0) {
+                      setBatchProdId(products[0].id);
+                      setBatchWhId(warehouses[0].id);
+                    }
+                    setBatchErrors({});
+                    setShowAddBatchModal(true);
+                  },
+                },
+                {
+                  key: 'stock_counts',
+                  label: `${AR_STRINGS.inventory.stockCountsTab}${
+                    pendingCountApprovals > 0 ? ` (${pendingCountApprovals})` : ''
+                  }`,
+                  icon: <ClipboardCheck className="w-4 h-4" strokeWidth={1.75} />,
+                  onClick: () => setActiveTab('stock_counts'),
+                },
+                {
+                  key: 'transfers',
+                  label: `${AR_STRINGS.inventory.transfersTab}${
+                    inTransitTransfersCount > 0 ? ` (${inTransitTransfersCount})` : ''
+                  }`,
+                  icon: <ArrowLeftRight className="w-4 h-4" strokeWidth={1.75} />,
+                  onClick: () => setActiveTab('transfers'),
+                },
+                {
+                  key: 'reorder',
+                  label: `${AR_STRINGS.inventory.reorderTab}${
+                    criticalReordersCount > 0 ? ` (${criticalReordersCount})` : ''
+                  }`,
+                  icon: <TrendingUp className="w-4 h-4" strokeWidth={1.75} />,
+                  onClick: () => setActiveTab('reorder'),
+                },
+              ]
+            : []),
+          {
+            key: 'warehouses',
+            label: AR_STRINGS.inventory.warehousesTab,
+            icon: <Building2 className="w-4 h-4" strokeWidth={1.75} />,
+            onClick: () => setActiveTab('warehouses'),
+          },
+        ]}
+        primaryAction={
+          canManageProducts ? (
             <Button
               variant="primary"
               onClick={() => {
@@ -1250,37 +1366,34 @@ export const Inventory: React.FC = () => {
             >
               {AR_STRINGS.inventory.addProduct}
             </Button>
-          )}
-        </div>
-      </div>
+          ) : undefined
+        }
+      />
 
-      <Tabs tabs={tabs} activeKey={activeTab} onChange={setActiveTab} />
-
-      {loadError ? (
-        <div
-          role="alert"
-          className="clinical-card p-6 border border-[var(--color-danger-border)] bg-[var(--color-danger-bg)]/40 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4"
-        >
-          <div className="flex items-start gap-3">
-            <AlertTriangle
-              className="w-6 h-6 text-[var(--color-danger-ink)] shrink-0"
-              strokeWidth={1.75}
-            />
-            <div>
-              <h2 className="text-[16px] font-semibold text-[var(--color-danger-ink)]">
-                تعذر تحميل بيانات المستودع
-              </h2>
-              <p className="text-[14px] text-[var(--color-ink)] mt-0.5">{loadError}</p>
-            </div>
-          </div>
+      {!isSecondaryTab ? (
+        <Tabs tabs={tabs} activeKey={activeTab} onChange={setActiveTab} />
+      ) : (
+        <div className="flex items-center justify-between gap-3 px-4 py-2.5 rounded-[var(--radius-control)] bg-[var(--color-surface-subtle)] border border-[var(--color-line)]">
+          <span className="text-[14px] font-bold text-[var(--color-ink)]">
+            {SECONDARY_TAB_LABELS[activeTab]}
+          </span>
           <Button
-            variant="secondary"
-            onClick={loadData}
-            leftIcon={<RefreshCw className="w-4 h-4" strokeWidth={1.75} />}
+            variant="ghost"
+            size="sm"
+            onClick={() => setActiveTab('products')}
+            leftIcon={<ArrowRight className="w-4 h-4" strokeWidth={1.75} />}
           >
-            إعادة المحاولة
+            المنتجات
           </Button>
         </div>
+      )}
+
+      {loadError ? (
+        <InlineErrorCard
+          title="تعذر تحميل بيانات المستودع"
+          message={loadError}
+          onRetry={loadData}
+        />
       ) : loading ? (
         <TableSkeleton rows={6} />
       ) : (
@@ -1292,6 +1405,8 @@ export const Inventory: React.FC = () => {
               keyExtractor={(item) => item.id}
               title="المواد والأرصدة الطبية"
               exportFileName="medical_products_stock"
+              columnPickerKey="inventory_products"
+              hideEmptyColumns
               filterOptions={[
                 { label: 'نقص مخزون', value: 'low_stock' },
                 { label: 'قريب الانتهاء', value: 'near_expiry' },
@@ -1299,6 +1414,7 @@ export const Inventory: React.FC = () => {
               ]}
               filterValue={productFilter}
               onFilterChange={setProductFilter}
+              primaryRowAction={getPrimaryProductAction}
               rowActions={getProductActions}
               previewTitle={(item) => item.name}
               previewSubtitle={(item) => `الرصيد المتاح: ${item.quantityOnHand} ${item.unit}`}
@@ -1345,19 +1461,17 @@ export const Inventory: React.FC = () => {
                         {item.batches.map((b) => (
                           <div
                             key={b.id}
-                            className="p-3 flex items-center justify-between gap-2 text-[14px]"
+                            className="p-3 space-y-2 text-[14px]"
                           >
-                            <div>
-                              <span className="font-semibold num-tabular block text-[var(--color-ink)]">
-                                {b.lotNumber}
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="font-semibold num-tabular text-ink">
+                                وجبة {b.lotNumber}
                               </span>
-                              <span className="text-[var(--color-muted)] num-tabular">
-                                انتهاء: {b.expiryDate} ({b.daysToExpiry} يوم)
+                              <span className="num-tabular font-bold text-ink">
+                                {b.quantityOnHand} {item.unit}
                               </span>
                             </div>
-                            <span className="num-tabular font-bold text-[var(--color-ink)]">
-                              {b.quantityOnHand} {item.unit}
-                            </span>
+                            <ExpiryProgressBar expiryDate={b.expiryDate} />
                           </div>
                         ))}
                       </div>
@@ -1369,6 +1483,24 @@ export const Inventory: React.FC = () => {
               emptyDescription="تعرض هذه الشاشة المواد الطبية وأرصدة وجباتها في المستودع؛ أضف أول مادة طبية للبدء."
               emptyActionLabel={canManageProducts ? AR_STRINGS.inventory.addProduct : undefined}
               onEmptyAction={canManageProducts ? () => setShowAddProductModal(true) : undefined}
+            />
+          )}
+
+          {activeTab === 'batches' && (
+            <DataTable<(typeof allBatches)[number]>
+              data={allBatches}
+              columns={batchColumns}
+              keyExtractor={(item) => item.id}
+              title="الدفعات وتواريخ الصلاحية"
+              exportFileName="inventory_batches"
+              columnPickerKey="inventory_batches"
+              hideEmptyColumns
+              emptyTitle="لا توجد دفعات مسجلة"
+              emptyDescription="ستظهر الوجبات وتواريخ صلاحيتها هنا فور إضافة مخزون أو تسجيل فاتورة شراء."
+              onRowClick={(item) => {
+                setDetailTab('batches');
+                setDetailProduct(item.product);
+              }}
             />
           )}
 
@@ -2333,60 +2465,116 @@ export const Inventory: React.FC = () => {
               title="سجل حركات الإدخال والإخراج"
               exportFileName="stock_movements"
               dateAccessor={(item) => item.date}
+              groupByDate={(item) => item.date}
+              columnPickerKey="inventory_movements"
+              hideEmptyColumns
               emptyTitle="لا توجد حركات مستودع"
               emptyDescription="تعرض هذه الشاشة حركات التوريد والصرف؛ تبدأ عند تسجيل أول فاتورة شراء أو بيع."
             />
           )}
 
-          {activeTab === 'alerts' && (
-            <div className="space-y-4">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-[var(--color-line)]">
-                <h2 className="clinical-heading-3">تنبيهات نقص المخزون وقرب الانتهاء</h2>
-                <Button variant="secondary" size="sm" onClick={handleMarkAllRead}>
-                  تحديد الكل كمقروء
-                </Button>
-              </div>
+          {activeTab === 'alerts' && (() => {
+            const groups = [
+              {
+                key: 'low_stock',
+                title: 'تنبيهات نقص المخزون',
+                items: notifications.filter((n) =>
+                  /نفاد|نقص|حد الطلب|انخفاض|رصيد/.test(n.text)
+                ),
+                needsAction: true,
+              },
+              {
+                key: 'expiry',
+                title: 'تنبيهات الصلاحية وقرب الانتهاء',
+                items: notifications.filter((n) =>
+                  /صلاحية|انتهاء|منتهي|وجبة/.test(n.text)
+                ),
+                needsAction: true,
+              },
+              {
+                key: 'other',
+                title: 'تنبيهات عامة أخرى',
+                items: notifications.filter(
+                  (n) =>
+                    !/نفاد|نقص|حد الطلب|انخفاض|رصيد/.test(n.text) &&
+                    !/صلاحية|انتهاء|منتهي|وجبة/.test(n.text)
+                ),
+                needsAction: false,
+              },
+            ].filter((g) => g.items.length > 0);
 
-              {notifications.length === 0 ? (
-                <div className="clinical-card p-8 text-center text-[var(--color-muted)]">
-                  لا توجد تنبيهات نشطة حالياً؛ جميع الأصناف بأرصدة آمنة وصلاحية سارية.
+            return (
+              <div className="space-y-4">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-line">
+                  <h2 className="clinical-heading-3">تنبيهات المستودع مصنفة حسب النوع</h2>
+                  {notifications.length > 0 && (
+                    <Button variant="secondary" size="sm" onClick={handleMarkAllRead}>
+                      تحديد الكل كمقروء
+                    </Button>
+                  )}
                 </div>
-              ) : (
-                <div className="divide-y divide-[var(--color-line)] bg-[var(--color-surface)] border border-[var(--color-line)] rounded-[var(--radius-card)] overflow-hidden">
-                  {notifications.map((n) => (
-                    <div
-                      key={n.id}
-                      className={`p-4 flex items-start justify-between gap-3 ${
-                        n.read ? 'opacity-75' : 'bg-[var(--color-warning-bg)]/35'
-                      }`}
-                    >
-                      <div className="flex items-start gap-3">
-                        <span className="w-9 h-9 rounded-[var(--radius-control)] bg-[var(--color-warning-bg)] text-[var(--color-warning-ink)] flex items-center justify-center shrink-0">
-                          <AlertTriangle className="w-5 h-5" strokeWidth={1.75} />
-                        </span>
-                        <div>
-                          <p className="text-[16px] font-medium text-[var(--color-ink)]">
-                            {n.text}
-                          </p>
-                          <span className="text-[14px] num-tabular text-[var(--color-muted)]">
-                            {new Date(n.createdAt).toLocaleTimeString('en-GB', {
-                              hour: '2-digit',
-                              minute: '2-digit',
-                            })}
-                          </span>
+
+                {notifications.length === 0 ? (
+                  <EmptyState
+                    title="لا توجد تنبيهات نشطة حالياً"
+                    description="جميع الأصناف بأرصدة آمنة وصلاحية سارية داخل المستودعات."
+                  />
+                ) : (
+                  <div className="space-y-4">
+                    {groups.map((group) => (
+                      <SectionCard
+                        key={group.key}
+                        title={group.title}
+                        needsAction={group.needsAction && group.items.some((i) => !i.read)}
+                        action={
+                          <StatusBadge
+                            variant={group.items.some((i) => !i.read) ? 'warning' : 'neutral'}
+                            size="sm"
+                          >
+                            {group.items.length} تنبيه
+                          </StatusBadge>
+                        }
+                        contentClassName="p-0"
+                      >
+                        <div className="divide-y divide-line">
+                          {group.items.map((n) => (
+                            <div
+                              key={n.id}
+                              className={`p-4 flex items-start justify-between gap-3 ${
+                                n.read ? 'opacity-75' : 'bg-accent-bg/30'
+                              }`}
+                            >
+                              <div className="flex items-start gap-3">
+                                <span className="w-9 h-9 rounded-[var(--radius-control)] bg-warning-bg text-warning-ink flex items-center justify-center shrink-0">
+                                  <AlertTriangle className="w-5 h-5" strokeWidth={1.75} />
+                                </span>
+                                <div>
+                                  <p className="text-[15px] font-medium text-ink">
+                                    {n.text}
+                                  </p>
+                                  <span className="text-[13px] num-tabular text-muted">
+                                    {new Date(n.createdAt).toLocaleTimeString('en-GB', {
+                                      hour: '2-digit',
+                                      minute: '2-digit',
+                                    })}
+                                  </span>
+                                </div>
+                              </div>
+                              {!n.read && (
+                                <StatusBadge variant="warning" size="sm">
+                                  جديد
+                                </StatusBadge>
+                              )}
+                            </div>
+                          ))}
                         </div>
-                      </div>
-                      {!n.read && (
-                        <StatusBadge variant="warning" size="sm">
-                          جديد
-                        </StatusBadge>
-                      )}
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-          )}
+                      </SectionCard>
+                    ))}
+                  </div>
+                )}
+              </div>
+            );
+          })()}
         </>
       )}
 
@@ -2903,104 +3091,57 @@ export const Inventory: React.FC = () => {
         }
       />
 
-      {/* Printable Stock Transfer Document Modal (RTL A4 #printable-section) */}
+      {/* Printable Stock Transfer Document Modal (renders TransferPrint; prints via #print-root) */}
       <Modal
         isOpen={Boolean(transferToPrint)}
         onClose={() => setTransferToPrint(null)}
         title={transferToPrint ? `طباعة مستند تحويل مخزني — ${transferToPrint.number}` : ''}
         maxWidth="lg"
       >
-        {transferToPrint && (
-          <div className="space-y-4">
-            <div className="flex justify-end gap-2 print:hidden">
-              <Button
-                variant="secondary"
-                size="sm"
-                onClick={() => setTransferToPrint(null)}
-              >
-                {AR_STRINGS.common.back}
-              </Button>
-              <Button
-                variant="primary"
-                size="sm"
-                onClick={() => window.print()}
-                leftIcon={<Printer className="w-4 h-4" strokeWidth={1.75} />}
-              >
-                طباعة المستند
-              </Button>
+        {transferToPrint && (() => {
+          const statusLabel =
+            transferToPrint.status === 'received'
+              ? AR_STRINGS.inventory.transferStatusReceived
+              : AR_STRINGS.inventory.transferStatusInTransit;
+          const printDoc = (
+            <TransferPrint
+              office={office}
+              number={transferToPrint.number}
+              date={transferToPrint.date}
+              status={transferToPrint.status}
+              statusLabel={statusLabel}
+              fromWarehouseName={transferToPrint.fromWarehouseName}
+              toWarehouseName={transferToPrint.toWarehouseName}
+              lines={transferToPrint.lines}
+              totalQuantity={transferToPrint.totalQuantity}
+              createdByName={transferToPrint.createdByName}
+              notes={transferToPrint.notes}
+            />
+          );
+          return (
+            <div className="space-y-4">
+              <div className="flex justify-end gap-2">
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => setTransferToPrint(null)}
+                >
+                  {AR_STRINGS.common.back}
+                </Button>
+                <Button
+                  variant="primary"
+                  size="sm"
+                  onClick={() => void print(printDoc, { title: `تحويل مخزني - ${transferToPrint.number}` })}
+                  leftIcon={<Printer className="w-4 h-4" strokeWidth={1.75} />}
+                >
+                  طباعة المستند
+                </Button>
+              </div>
+
+              {printDoc}
             </div>
-
-            <div
-              id="printable-section"
-              dir="rtl"
-              className="p-6 bg-[var(--color-surface)] border border-[var(--color-line)] rounded-[var(--radius-control)] space-y-4 text-right"
-            >
-              <div className="border-b border-[var(--color-line)] pb-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                <div>
-                  <h2 className="text-[20px] font-bold text-[var(--color-ink)]">
-                    مستند تحويل مخزني بين المستودعات
-                  </h2>
-                  <p className="text-[14px] text-[var(--color-muted)] num-tabular">
-                    رقم المستند: {transferToPrint.number} · التاريخ:{' '}
-                    {new Date(transferToPrint.date).toLocaleDateString('ar-IQ')}
-                  </p>
-                </div>
-                <StatusBadge variant={transferToPrint.status === 'received' ? 'success' : 'warning'} size="sm">
-                  {transferToPrint.status === 'received'
-                    ? AR_STRINGS.inventory.transferStatusReceived
-                    : AR_STRINGS.inventory.transferStatusInTransit}
-                </StatusBadge>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-[14px]">
-                <div className="p-3 bg-[var(--color-surface-subtle)] rounded-[var(--radius-control)]">
-                  <span className="text-[var(--color-muted)] block">من مستودع:</span>
-                  <strong className="text-[var(--color-ink)]">{transferToPrint.fromWarehouseName}</strong>
-                </div>
-                <div className="p-3 bg-[var(--color-surface-subtle)] rounded-[var(--radius-control)]">
-                  <span className="text-[var(--color-muted)] block">إلى مستودع:</span>
-                  <strong className="text-[var(--color-ink)]">{transferToPrint.toWarehouseName}</strong>
-                </div>
-              </div>
-
-              <table className="w-full text-right text-[14px] border-collapse border border-[var(--color-line)]">
-                <thead className="bg-[var(--color-surface-subtle)]">
-                  <tr>
-                    <th className="border border-[var(--color-line)] px-3 py-2">#</th>
-                    <th className="border border-[var(--color-line)] px-3 py-2">المادة الطبية</th>
-                    <th className="border border-[var(--color-line)] px-3 py-2">رقم الوجبة</th>
-                    <th className="border border-[var(--color-line)] px-3 py-2">تاريخ الانتهاء</th>
-                    <th className="border border-[var(--color-line)] px-3 py-2">الكمية</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {transferToPrint.lines.map((l, idx) => (
-                    <tr key={`${l.batchId}_${idx}`}>
-                      <td className="border border-[var(--color-line)] px-3 py-2 num-tabular">{idx + 1}</td>
-                      <td className="border border-[var(--color-line)] px-3 py-2 font-semibold">{l.productName}</td>
-                      <td className="border border-[var(--color-line)] px-3 py-2 num-tabular">{l.lotNumber}</td>
-                      <td className="border border-[var(--color-line)] px-3 py-2 num-tabular">{l.expiryDate}</td>
-                      <td className="border border-[var(--color-line)] px-3 py-2 num-tabular font-bold">
-                        {l.quantity} {l.unit}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-
-              <div className="flex flex-wrap justify-between gap-2 text-[14px] pt-2">
-                <span>
-                  إجمالي الكمية المحولة:{' '}
-                  <strong className="num-tabular">{transferToPrint.totalQuantity} وحدة</strong>
-                </span>
-                <span>بواسطة: {transferToPrint.createdByName}</span>
-              </div>
-              {transferToPrint.notes && (
-                <p className="text-[13px] text-[var(--color-muted)]">ملاحظات: {transferToPrint.notes}</p>
-              )}
-            </div>
-          </div>
-        )}
+          );
+        })()}
       </Modal>
     </div>
   );

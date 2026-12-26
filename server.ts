@@ -5,27 +5,52 @@ import { GoogleGenAI, Type } from '@google/genai';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import {
-  sanitizePlainText,
-  SlidingWindowRateLimiter,
-} from './src/domain/security';
+  ASSISTANT_ALLOWED_TOOL_NAME_SET,
+  ASSISTANT_MODEL,
+  INVENTORY_ANALYSIS_MODELS,
+  INVOICE_SCANNER_MODEL,
+} from './src/config/geminiModels';
+import { sanitizePlainText, SlidingWindowRateLimiter } from './src/domain/security';
 
 dotenv.config();
 
-const INVOICE_SCANNER_MODEL = 'gemini-4-hydrogen';
-const ASSISTANT_MODEL = 'gemini-4-hydrogen';
-
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
+const isProduction = process.env.NODE_ENV === 'production';
 
 const app = express();
 app.disable('x-powered-by');
-app.use(express.json({ limit: '15mb' }));
+// Trust exactly one reverse-proxy hop (e.g. Cloud Run) so req.ip cannot be spoofed via raw X-Forwarded-For.
+app.set('trust proxy', 1);
 
-// Baseline security headers (compatible with AI Studio preview iframe)
+const CSP_SCRIPT_SRC = isProduction
+  ? "script-src 'self'"
+  : "script-src 'self' 'unsafe-inline' 'unsafe-eval'";
+
+const CSP_POLICY = [
+  "default-src 'self'",
+  CSP_SCRIPT_SRC,
+  "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+  "font-src 'self' https://fonts.gstatic.com data:",
+  "img-src 'self' data: blob:",
+  "connect-src 'self'",
+  "object-src 'none'",
+  "base-uri 'self'",
+  "frame-ancestors 'self' https://*.ai.studio https://aistudio.google.com https://*.google.com https://*.run.app",
+].join('; ');
+
+// Security headers (compatible with AI Studio preview iframe)
 app.use((_req: Request, res: Response, next: NextFunction) => {
+  res.setHeader('Content-Security-Policy', CSP_POLICY);
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
   res.setHeader('Permissions-Policy', 'camera=(self), microphone=()');
+  next();
+});
+
+// Prevent caching of API responses
+app.use('/api', (_req: Request, res: Response, next: NextFunction) => {
+  res.setHeader('Cache-Control', 'no-store');
   next();
 });
 
@@ -33,11 +58,34 @@ const apiGeneralLimiter = new SlidingWindowRateLimiter(120, 60_000);
 const aiEndpointLimiter = new SlidingWindowRateLimiter(25, 60_000);
 
 function getClientKey(req: Request): string {
-  const fwd = req.headers['x-forwarded-for'];
-  const firstFwd = typeof fwd === 'string' ? fwd.split(',')[0].trim() : '';
-  return firstFwd || req.ip || 'unknown_ip';
+  return req.ip || 'unknown_ip';
 }
 
+// Daily global cap on Gemini calls (configured via GEMINI_DAILY_LIMIT)
+const DAILY_CAP_DEFAULT = 200;
+function getGeminiDailyLimit(): number {
+  const raw = Number.parseInt(process.env.GEMINI_DAILY_LIMIT || '', 10);
+  return Number.isFinite(raw) && raw > 0 ? raw : DAILY_CAP_DEFAULT;
+}
+
+let dailyUsageUtcDay = new Date().toISOString().slice(0, 10);
+let dailyUsageCount = 0;
+
+function checkAndIncrementGeminiDailyQuota(): { allowed: boolean; limit: number } {
+  const todayUtc = new Date().toISOString().slice(0, 10);
+  if (todayUtc !== dailyUsageUtcDay) {
+    dailyUsageUtcDay = todayUtc;
+    dailyUsageCount = 0;
+  }
+  const limit = getGeminiDailyLimit();
+  if (dailyUsageCount >= limit) {
+    return { allowed: false, limit };
+  }
+  dailyUsageCount += 1;
+  return { allowed: true, limit };
+}
+
+// Rate limiters run BEFORE any body parsing to reject floods cheaply.
 app.use('/api', (req: Request, res: Response, next: NextFunction) => {
   const key = `api:${getClientKey(req)}`;
   const check = apiGeneralLimiter.check(key);
@@ -66,6 +114,10 @@ app.use('/api/gemini', (req: Request, res: Response, next: NextFunction) => {
   next();
 });
 
+// Per-route JSON body parsers
+const smallJsonParser = express.json({ limit: '200kb' });
+const scanInvoiceJsonParser = express.json({ limit: '15mb' });
+
 // Initialize GoogleGenAI server-side with required headers
 let aiClient: GoogleGenAI | null = null;
 function getAI(): GoogleGenAI | null {
@@ -91,17 +143,112 @@ function getAI(): GoogleGenAI | null {
   return aiClient;
 }
 
-// Health check route
+const MAX_ASSISTANT_CONTENTS = 30;
+const MAX_ASSISTANT_TEXT_CHARS = 8000;
+const ALLOWED_CONTENT_ROLES = new Set(['user', 'model', 'function', 'tool']);
+
+function validateAssistantContents(contents: unknown): string | null {
+  if (!Array.isArray(contents) || contents.length === 0 || contents.length > MAX_ASSISTANT_CONTENTS) {
+    return 'يرجى إرسال نص السؤال للمساعد الذكي بصيغة صالحة (بحد أقصى 30 رسالة).';
+  }
+  for (const item of contents) {
+    if (!item || typeof item !== 'object' || Array.isArray(item)) {
+      return 'أحد عناصر المحادثة غير صالح.';
+    }
+    const entry = item as Record<string, unknown>;
+    if (entry.role !== undefined) {
+      if (typeof entry.role !== 'string' || !ALLOWED_CONTENT_ROLES.has(entry.role)) {
+        return 'دور الرسالة في المحادثة غير مسموح.';
+      }
+    }
+    if (!Array.isArray(entry.parts) || entry.parts.length === 0 || entry.parts.length > 20) {
+      return 'محتوى الرسالة غير صالح.';
+    }
+    for (const part of entry.parts) {
+      if (!part || typeof part !== 'object' || Array.isArray(part)) {
+        return 'أحد أجزاء الرسالة غير صالح.';
+      }
+      const p = part as Record<string, unknown>;
+      if (p.text !== undefined) {
+        if (typeof p.text !== 'string' || p.text.length > MAX_ASSISTANT_TEXT_CHARS) {
+          return `يتجاوز نص الرسالة الحد الأقصى المسموح به (${MAX_ASSISTANT_TEXT_CHARS} حرف).`;
+        }
+      }
+    }
+  }
+  return null;
+}
+
+function validateAndSanitizeAssistantTools(
+  tools: unknown
+): { ok: true; sanitizedTools?: Array<{ functionDeclarations: any[] }> } | { ok: false; error: string } {
+  if (tools === undefined || tools === null) {
+    return { ok: true, sanitizedTools: undefined };
+  }
+  if (!Array.isArray(tools)) {
+    return { ok: false, error: 'تعريف الأدوات المرسل غير صالح.' };
+  }
+  if (tools.length === 0) {
+    return { ok: true, sanitizedTools: undefined };
+  }
+
+  const sanitizedDecls: any[] = [];
+  for (const toolEntry of tools) {
+    if (!toolEntry || typeof toolEntry !== 'object' || Array.isArray(toolEntry)) {
+      return { ok: false, error: 'صيغة الأداة غير صالحة.' };
+    }
+    const keys = Object.keys(toolEntry as Record<string, unknown>);
+    if (keys.length !== 1 || keys[0] !== 'functionDeclarations') {
+      return { ok: false, error: 'يُسمح فقط بأدوات القراءة المعتمدة للمساعد الذكي.' };
+    }
+    const decls = (toolEntry as Record<string, unknown>).functionDeclarations;
+    if (!Array.isArray(decls)) {
+      return { ok: false, error: 'قائمة دوال المساعد غير صالحة.' };
+    }
+    for (const decl of decls) {
+      if (!decl || typeof decl !== 'object' || Array.isArray(decl)) {
+        return { ok: false, error: 'تعريف إحدى الدوال غير صالح.' };
+      }
+      const name = (decl as Record<string, unknown>).name;
+      if (typeof name !== 'string' || !ASSISTANT_ALLOWED_TOOL_NAME_SET.has(name)) {
+        return {
+          ok: false,
+          error: `الأداة المطلوبة غير مسموح بها للمساعد الذكي: ${typeof name === 'string' ? name : 'unknown'}.`,
+        };
+      }
+      sanitizedDecls.push(decl);
+    }
+  }
+
+  if (sanitizedDecls.length === 0) {
+    return { ok: true, sanitizedTools: undefined };
+  }
+  return { ok: true, sanitizedTools: [{ functionDeclarations: sanitizedDecls }] };
+}
+
+function enforceGeminiDailyLimit(res: Response): boolean {
+  const quota = checkAndIncrementGeminiDailyQuota();
+  if (!quota.allowed) {
+    res.status(429).json({
+      success: false,
+      code: 'GEMINI_DAILY_LIMIT_REACHED',
+      error: `تم الوصول إلى الحد اليومي لاستخدام خدمات الذكاء الاصطناعي (${quota.limit} طلب/يوم). حاول مجدداً غداً.`,
+    });
+    return false;
+  }
+  return true;
+}
+
+// Health check route (must not disclose internal configuration details such as geminiConfigured)
 app.get('/api/health', (_req: Request, res: Response) => {
   res.json({
     status: 'ok',
     timestamp: new Date().toISOString(),
-    geminiConfigured: Boolean(process.env.GEMINI_API_KEY && process.env.GEMINI_API_KEY !== 'MY_GEMINI_API_KEY'),
   });
 });
 
 // Dedicated Inventory Analysis Endpoint
-app.post('/api/gemini/inventory-analysis', async (req: Request, res: Response) => {
+app.post('/api/gemini/inventory-analysis', smallJsonParser, async (req: Request, res: Response) => {
   try {
     const { officeName, contextData } = req.body || {};
     const safeOfficeName = sanitizePlainText(officeName, 120) || 'المكتب الطبي';
@@ -122,6 +269,8 @@ app.post('/api/gemini/inventory-analysis', async (req: Request, res: Response) =
       });
     }
 
+    if (!enforceGeminiDailyLimit(res)) return;
+
     const prompt = `أنت خبير سلاسل إمداد طبية وإدارة مستودعات للمستشفيات والمكاتب الطبية في العراق.
 قم بتحليل بيانات المخزون التالية لمكتب "${safeOfficeName}" وقدم تقريراً استراتيجياً باللغة العربية:
 بيانات المخزون:
@@ -139,12 +288,10 @@ ${JSON.stringify(contextData, null, 2).slice(0, 24000)}
   ]
 }`;
 
-    // Prefer gemini-3.8-flash, fallback to gemini-3.1-flash-lite with fast timeout handling
     let responseText = '';
-    const candidateModels = ['gemini-3.8-flash', 'gemini-3.1-flash-lite', 'gemini-flash-latest'];
     let lastError: any = null;
 
-    for (const modelName of candidateModels) {
+    for (const modelName of INVENTORY_ANALYSIS_MODELS) {
       try {
         const timeoutPromise = new Promise<never>((_, reject) =>
           setTimeout(() => reject(new Error(`Timeout contacting Gemini model ${modelName}`)), 10000)
@@ -176,7 +323,6 @@ ${JSON.stringify(contextData, null, 2).slice(0, 24000)}
       });
     }
 
-    // Clean potential markdown fencing if present
     const cleanJson = responseText.replace(/```json\n?/g, '').replace(/```\n?/g, '').trim();
     const parsedData = JSON.parse(cleanJson);
 
@@ -194,88 +340,8 @@ ${JSON.stringify(contextData, null, 2).slice(0, 24000)}
   }
 });
 
-// General server-side prompt endpoint
-app.post('/api/gemini/generate', async (req: Request, res: Response) => {
-  try {
-    const { prompt, model = 'gemini-3.8-flash', systemInstruction } = req.body || {};
-    if (typeof prompt !== 'string' || !prompt.trim() || prompt.length > 16000) {
-      return res.status(400).json({ error: 'نص الطلب غير صالح أو يتجاوز الحد المسموح.' });
-    }
-    const ai = getAI();
-
-    if (!ai) {
-      return res.status(503).json({ error: 'خدمة Gemini غير مهيأة على الخادم.' });
-    }
-
-    const allowedModels = new Set(['gemini-3.8-flash', 'gemini-3.1-flash-lite', 'gemini-4-hydrogen']);
-    const safeModel = typeof model === 'string' && allowedModels.has(model) ? model : 'gemini-3.8-flash';
-    const safeSystem =
-      typeof systemInstruction === 'string' ? sanitizePlainText(systemInstruction, 4000) : undefined;
-
-    const response = await ai.models.generateContent({
-      model: safeModel,
-      contents: sanitizePlainText(prompt, 16000),
-      config: safeSystem ? { systemInstruction: safeSystem } : undefined,
-    });
-
-    return res.json({ text: response.text });
-  } catch (error: any) {
-    console.error('Error in /api/gemini/generate:', error);
-    return res.status(500).json({ error: 'تعذر إتمام الطلب الذكي حالياً. حاول مجدداً بعد قليل.' });
-  }
-});
-
-// Streaming generation endpoint (SSE)
-app.post('/api/gemini/stream', async (req: Request, res: Response) => {
-  try {
-    const { prompt, model = 'gemini-3.8-flash', systemInstruction } = req.body || {};
-    if (typeof prompt !== 'string' || !prompt.trim() || prompt.length > 16000) {
-      return res.status(400).json({ error: 'نص الطلب غير صالح أو يتجاوز الحد المسموح.' });
-    }
-    const ai = getAI();
-
-    if (!ai) {
-      res.status(503).json({ error: 'خدمة Gemini غير مهيأة على الخادم.' });
-      return;
-    }
-
-    const allowedModels = new Set(['gemini-3.8-flash', 'gemini-3.1-flash-lite', 'gemini-4-hydrogen']);
-    const safeModel = typeof model === 'string' && allowedModels.has(model) ? model : 'gemini-3.8-flash';
-    const safeSystem =
-      typeof systemInstruction === 'string' ? sanitizePlainText(systemInstruction, 4000) : undefined;
-
-    res.setHeader('Content-Type', 'text/event-stream');
-    res.setHeader('Cache-Control', 'no-cache');
-    res.setHeader('Connection', 'keep-alive');
-
-    const stream = await ai.models.generateContentStream({
-      model: safeModel,
-      contents: sanitizePlainText(prompt, 16000),
-      config: safeSystem ? { systemInstruction: safeSystem } : undefined,
-    });
-
-    for await (const chunk of stream) {
-      const text = chunk.text;
-      if (text) {
-        res.write(`data: ${JSON.stringify({ text })}\n\n`);
-      }
-    }
-
-    res.write('data: [DONE]\n\n');
-    res.end();
-  } catch (error: any) {
-    console.error('Error in /api/gemini/stream:', error);
-    if (!res.headersSent) {
-      res.status(500).json({ error: 'تعذر بث الرد الذكي حالياً. حاول مجدداً بعد قليل.' });
-    } else {
-      res.write(`data: ${JSON.stringify({ error: 'تعذر إكمال البث المباشر.' })}\n\n`);
-      res.end();
-    }
-  }
-});
-
-// Step 12: Supplier Invoice Scanner Endpoint (Gemini Vision -> STRICT JSON)
-app.post('/api/gemini/scan-invoice', async (req: Request, res: Response) => {
+// Supplier Invoice Scanner Endpoint (Gemini Vision -> STRICT JSON)
+app.post('/api/gemini/scan-invoice', scanInvoiceJsonParser, async (req: Request, res: Response) => {
   try {
     const { imageBase64, mimeType, knownProducts } = req.body || {};
     if (!imageBase64 || typeof imageBase64 !== 'string') {
@@ -310,6 +376,8 @@ app.post('/api/gemini/scan-invoice', async (req: Request, res: Response) => {
           'تعذر تحليل الفاتورة تلقائياً لأن مفتاح خدمة Gemini غير مهيأ على الخادم. يمكنك متابعة الإدخال يدوياً.',
       });
     }
+
+    if (!enforceGeminiDailyLimit(res)) return;
 
     const catalogList = Array.isArray(knownProducts)
       ? knownProducts
@@ -408,15 +476,25 @@ app.post('/api/gemini/scan-invoice', async (req: Request, res: Response) => {
   }
 });
 
-// Step 13: Merchant AI Assistant Function Calling Turn Endpoint
-app.post('/api/gemini/assistant-turn', async (req: Request, res: Response) => {
+// Merchant AI Assistant Function Calling Turn Endpoint
+app.post('/api/gemini/assistant-turn', smallJsonParser, async (req: Request, res: Response) => {
   try {
     const { contents, tools, systemInstruction } = req.body || {};
-    if (!Array.isArray(contents) || contents.length === 0 || contents.length > 30) {
+    const contentsErr = validateAssistantContents(contents);
+    if (contentsErr) {
       return res.status(400).json({
         success: false,
-        code: 'MISSING_CONTENTS',
-        error: 'يرجى إرسال نص السؤال للمساعد الذكي بصيغة صالحة.',
+        code: 'INVALID_CONTENTS',
+        error: contentsErr,
+      });
+    }
+
+    const toolsCheck = validateAndSanitizeAssistantTools(tools);
+    if (!toolsCheck.ok) {
+      return res.status(400).json({
+        success: false,
+        code: 'DISALLOWED_TOOL',
+        error: toolsCheck.error,
       });
     }
 
@@ -430,6 +508,8 @@ app.post('/api/gemini/assistant-turn', async (req: Request, res: Response) => {
       });
     }
 
+    if (!enforceGeminiDailyLimit(res)) return;
+
     const safeSystem =
       typeof systemInstruction === 'string' ? sanitizePlainText(systemInstruction, 4000) : undefined;
 
@@ -438,7 +518,7 @@ app.post('/api/gemini/assistant-turn', async (req: Request, res: Response) => {
       contents,
       config: {
         ...(safeSystem ? { systemInstruction: safeSystem } : {}),
-        ...(Array.isArray(tools) && tools.length > 0 ? { tools } : {}),
+        ...(toolsCheck.sanitizedTools ? { tools: toolsCheck.sanitizedTools } : {}),
       },
     });
 
@@ -460,9 +540,36 @@ app.post('/api/gemini/assistant-turn', async (req: Request, res: Response) => {
   }
 });
 
+// Explicit 404 JSON for unknown /api routes (before SPA fallback)
+app.use('/api', (_req: Request, res: Response) => {
+  res.status(404).json({
+    success: false,
+    code: 'NOT_FOUND',
+    error: 'نقطة النهاية المطلوبة غير موجودة.',
+  });
+});
+
+// Express JSON / payload-too-large error handler
+app.use((err: any, _req: Request, res: Response, next: NextFunction) => {
+  if (err && (err.type === 'entity.too.large' || err.status === 413)) {
+    return res.status(413).json({
+      success: false,
+      code: 'PAYLOAD_TOO_LARGE',
+      error: 'حجم الطلب يتجاوز الحد المسموح به.',
+    });
+  }
+  if (err && (err.type === 'entity.parse.failed' || err.status === 400)) {
+    return res.status(400).json({
+      success: false,
+      code: 'INVALID_JSON',
+      error: 'صيغة JSON المرسلة غير صالحة.',
+    });
+  }
+  next(err);
+});
+
 // Setup Vite middleware in dev or static files in production
 async function startServer() {
-  const isProduction = process.env.NODE_ENV === 'production';
   const port = process.env.PORT ? parseInt(process.env.PORT, 10) : 3000;
 
   if (!isProduction) {
@@ -489,14 +596,18 @@ async function startServer() {
       }
     });
   } else {
-    app.use(express.static(path.join(__dirname, 'dist')));
+    // Works whether running from dist/server.mjs or repo root server.ts
+    const distDir = path.basename(__dirname) === 'dist' ? __dirname : path.join(__dirname, 'dist');
+    app.use(express.static(distDir));
     app.get('*', (_req: Request, res: Response) => {
-      res.sendFile(path.join(__dirname, 'dist', 'index.html'));
+      res.sendFile(path.join(distDir, 'index.html'));
     });
   }
 
   app.listen(port, '0.0.0.0', () => {
-    console.log(`Server listening on http://0.0.0.0:${port} (mode: ${isProduction ? 'production' : 'development'})`);
+    console.log(
+      `Server listening on http://0.0.0.0:${port} (mode: ${isProduction ? 'production' : 'development'})`
+    );
   });
 }
 

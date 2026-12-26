@@ -1,7 +1,5 @@
-@import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&family=Tajawal:wght@400;500;700&display=swap');
-
 :root {
-  /* Clinical Ledger Color Tokens */
+  /* Clinical Ledger Color Tokens (LOCKED — do not modify existing values) */
   --color-ink: #14323B;
   --color-muted: #4F6670;
   --color-placeholder: #597079;
@@ -27,24 +25,194 @@
   --color-danger-bg: #FDE8E6;
   --color-danger-border: #C9382F;
 
-  --color-overlay: rgba(20, 50, 59, 0.48);
+  --color-overlay: rgba(20, 50, 59, 0.42);
+
+  /* V1 Tokens — "Needs Action" Accent */
+  --color-accent: #F2B134;
+  --color-accent-ink: #6B4400;
+  --color-accent-bg: #FFF4DB;
+  --color-accent-border: #C78A0D;
+
+  /* V1 Tokens — Solid Button Foregrounds & States */
+  --color-on-primary: #FFFFFF;
+  --color-primary-hover: #095C6B;
+  --color-on-danger: #FFFFFF;
+  --color-danger-solid: #B3261E;
+
+  /* V1 Tokens — Brand Sidebar Shell */
+  --color-sidebar: #0F2A33;
+  --color-sidebar-surface: #173B47;
+  --color-sidebar-ink: #F1F6F7;
+  --color-sidebar-muted: #A9BEC5;
+  --color-sidebar-line: #214957;
+
+  /* V1 Tokens — Chart Palette (max 4 hues, RTL-safe) */
+  --color-chart-1: #0B7285;
+  --color-chart-2: #1E6B45;
+  --color-chart-3: #F2B134;
+  --color-chart-4: #647C85;
 
   /* Typography */
   --font-sans: 'IBM Plex Sans Arabic', 'Tajawal', system-ui, -apple-system, sans-serif;
   --font-numeric: 'Tajawal', 'IBM Plex Sans Arabic', system-ui, sans-serif;
 
-  /* Radii */
-  --radius-control: 10px;
-  --radius-card: 16px;
-  --radius-dialog: 20px;
+  /* W1 Type Scale (Large titles 34/700, summary 16, section 22/700, line-height >= 1.4) */
+  --text-display: 2.25rem;   /* 36px — hero display */
+  --text-h1: 2.125rem;       /* 34px — large page title */
+  --text-h2: 1.375rem;       /* 22px — major section */
+  --text-h3: 1.125rem;       /* 18px — card/modal title */
+  --text-summary: 1rem;      /* 16px — plain-language summary under title */
+  --text-body: 0.9375rem;    /* 15px — readable UI copy */
+  --text-small: 0.8125rem;   /* 13px — secondary metadata */
 
-  /* Layered Shadow-as-Border */
-  --shadow-card: 0 0 0 1px rgba(0, 0, 0, 0.06), 0 1px 2px -1px rgba(0, 0, 0, 0.06), 0 2px 4px rgba(0, 0, 0, 0.04);
-  --shadow-elevated: 0 0 0 1px rgba(20, 50, 59, 0.08), 0 8px 24px -4px rgba(20, 50, 59, 0.14);
+  /* 8px-aligned Spacing Scale */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-10: 40px;
+  --space-12: 48px;
 
-  /* Motion */
-  --motion-fast: 150ms;
-  --ease-clinical: cubic-bezier(0.2, 0, 0, 1);
+  /* W1 Softer, Larger Radii */
+  --radius-control: 12px;
+  --radius-card: 20px;
+  --radius-dialog: 28px;
+  --radius-sheet: 28px;
+
+  /* W1 Depth System — Top Highlight & Z-Index Tokens (Levels 0–5) */
+  --highlight-top: inset 0 1px 0 rgba(255, 255, 255, 0.6);
+  --highlight-hairline: rgba(20, 50, 59, 0.06);
+
+  --z-canvas: 0;
+  --z-card: 1;
+  --z-sticky: 20;
+  --z-popover: 35;
+  --z-sheet: 50;
+  --z-toast: 60;
+
+  /* W1 Depth Shadow Stacks (2–3 soft low-opacity layers + 1px top highlight) */
+  --shadow-level-1: var(--highlight-top), 0 0 0 1px rgba(20, 50, 59, 0.055), 0 1px 2px rgba(20, 50, 59, 0.04), 0 4px 10px -2px rgba(20, 50, 59, 0.05);
+  --shadow-level-2: var(--highlight-top), 0 1px 0 rgba(20, 50, 59, 0.06), 0 6px 18px -6px rgba(20, 50, 59, 0.10);
+  --shadow-level-3: var(--highlight-top), 0 0 0 1px rgba(20, 50, 59, 0.08), 0 8px 20px -4px rgba(20, 50, 59, 0.12), 0 18px 36px -10px rgba(20, 50, 59, 0.10);
+  --shadow-level-4: var(--highlight-top), 0 0 0 1px rgba(20, 50, 59, 0.09), 0 12px 28px -6px rgba(20, 50, 59, 0.16), 0 28px 64px -16px rgba(20, 50, 59, 0.22);
+  --shadow-level-5: var(--highlight-top), 0 0 0 1px rgba(20, 50, 59, 0.08), 0 10px 24px -4px rgba(20, 50, 59, 0.16), 0 20px 44px -12px rgba(20, 50, 59, 0.18);
+  --shadow-card-lift: var(--highlight-top), 0 0 0 1px rgba(11, 114, 133, 0.16), 0 10px 24px -6px rgba(20, 50, 59, 0.12), 0 20px 40px -12px rgba(20, 50, 59, 0.10);
+  --shadow-press: inset 0 1px 0 rgba(255, 255, 255, 0.35), 0 0 0 1px rgba(20, 50, 59, 0.07), 0 1px 2px rgba(20, 50, 59, 0.06);
+
+  /* Backwards-compatible aliases */
+  --shadow-card: var(--shadow-level-1);
+  --shadow-elevated: var(--shadow-level-3);
+
+  /* W1 Glass System (floating layers ONLY; >= 4.5:1 text contrast verified) */
+  --glass-bg: rgba(255, 255, 255, 0.88);
+  --glass-bg-subtle: rgba(235, 240, 242, 0.88);
+  --glass-solid: #FFFFFF;
+  --glass-solid-subtle: #EBF0F2;
+  --glass-border: rgba(20, 50, 59, 0.10);
+  --glass-blur: 20px;
+  --glass-saturate: 180%;
+
+  /* W1 Focus Ring (25% primary glow + 2px solid ring, >= 3:1) */
+  --ring-focus-glow: 0 0 0 4px rgba(11, 114, 133, 0.25);
+  --ring-focus-border: var(--color-primary);
+
+  /* W1 Control Filled Input Surface */
+  --color-input-bg: #EBF0F2;
+
+  /* W1 Motion System Tokens */
+  --motion-instant: 120ms;
+  --motion-fast: 200ms;
+  --motion-normal: 320ms;
+  --motion-success: 260ms;
+  --ease-standard: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --ease-clinical: var(--ease-standard);
+  --ease-spring-soft: cubic-bezier(0.22, 1, 0.36, 1);
+
+  /* Skeleton Shimmer */
+  --color-skeleton-base: #E4EBEE;
+  --color-skeleton-sheen: #F0F4F6;
+}
+
+/* Dark Theme Overrides — Deeper Canvas + Lighter Elevated Surfaces */
+.dark {
+  --color-ink: #EDF3F5;
+  --color-muted: #A6BFC8;
+  --color-placeholder: #8DA8B2;
+  --color-canvas: #071318;
+  --color-surface: #122830;
+  --color-surface-subtle: #1A3742;
+  --color-line: #244754;
+  --color-control-border: #638490;
+
+  --color-primary: #0D7B8F;
+  --color-primary-hover: #0A6475;
+  --color-primary-strong: #8CE0EF;
+  --color-primary-soft: #133E4A;
+  --color-on-primary: #FFFFFF;
+
+  --color-success-ink: #7EE0AC;
+  --color-success-bg: #113325;
+  --color-success-border: #2E8F5F;
+
+  --color-warning-ink: #F7CE77;
+  --color-warning-bg: #36270B;
+  --color-warning-border: #B8871B;
+
+  --color-danger-ink: #FFACA6;
+  --color-danger-bg: #3D1719;
+  --color-danger-border: #C44A43;
+  --color-danger-solid: #B8322A;
+  --color-on-danger: #FFFFFF;
+
+  --color-accent: #F2B134;
+  --color-accent-ink: #F7CE77;
+  --color-accent-bg: #36270B;
+  --color-accent-border: #C78A0D;
+
+  --color-sidebar: #061014;
+  --color-sidebar-surface: #132C35;
+  --color-sidebar-ink: #F1F6F7;
+  --color-sidebar-muted: #A6BFC8;
+  --color-sidebar-line: #1D3B46;
+
+  --color-chart-1: #48BCD1;
+  --color-chart-2: #62C994;
+  --color-chart-3: #F2B134;
+  --color-chart-4: #8DA5AE;
+
+  --color-overlay: rgba(2, 8, 12, 0.64);
+
+  /* Dark Depth Highlight & Shadow Stacks */
+  --highlight-top: inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  --highlight-hairline: rgba(255, 255, 255, 0.07);
+
+  --shadow-level-1: var(--highlight-top), 0 0 0 1px rgba(255, 255, 255, 0.07), 0 2px 4px rgba(0, 0, 0, 0.35), 0 6px 14px -4px rgba(0, 0, 0, 0.32);
+  --shadow-level-2: var(--highlight-top), 0 1px 0 rgba(255, 255, 255, 0.08), 0 8px 22px -6px rgba(0, 0, 0, 0.48);
+  --shadow-level-3: var(--highlight-top), 0 0 0 1px rgba(255, 255, 255, 0.10), 0 12px 26px -6px rgba(0, 0, 0, 0.52), 0 24px 48px -12px rgba(0, 0, 0, 0.42);
+  --shadow-level-4: var(--highlight-top), 0 0 0 1px rgba(255, 255, 255, 0.11), 0 16px 36px -8px rgba(0, 0, 0, 0.58), 0 32px 72px -16px rgba(0, 0, 0, 0.62);
+  --shadow-level-5: var(--highlight-top), 0 0 0 1px rgba(255, 255, 255, 0.10), 0 12px 28px -6px rgba(0, 0, 0, 0.56), 0 24px 52px -12px rgba(0, 0, 0, 0.52);
+  --shadow-card-lift: var(--highlight-top), 0 0 0 1px rgba(140, 224, 239, 0.22), 0 14px 30px -6px rgba(0, 0, 0, 0.58), 0 24px 48px -12px rgba(0, 0, 0, 0.46);
+  --shadow-press: inset 0 1px 0 rgba(255, 255, 255, 0.05), 0 0 0 1px rgba(255, 255, 255, 0.06), 0 1px 2px rgba(0, 0, 0, 0.40);
+
+  --shadow-card: var(--shadow-level-1);
+  --shadow-elevated: var(--shadow-level-3);
+
+  /* Dark Glass System (high opacity for >= 4.5:1 contrast over charts/content) */
+  --glass-bg: rgba(18, 40, 48, 0.86);
+  --glass-bg-subtle: rgba(26, 55, 66, 0.88);
+  --glass-solid: #122830;
+  --glass-solid-subtle: #1A3742;
+  --glass-border: rgba(255, 255, 255, 0.10);
+
+  --ring-focus-glow: 0 0 0 4px rgba(140, 224, 239, 0.25);
+  --ring-focus-border: var(--color-primary-strong);
+  --color-input-bg: #16303A;
+
+  --color-skeleton-base: #18343E;
+  --color-skeleton-sheen: #224653;
 }
 
 html,
@@ -66,8 +234,17 @@ body,
   font-style: normal;
 }
 
+/* Typography Hierarchy */
+.clinical-heading-display {
+  font-size: var(--text-display);
+  line-height: 1.3;
+  font-weight: 700;
+  color: var(--color-ink);
+  text-wrap: balance;
+}
+
 .clinical-heading-1 {
-  font-size: 1.75rem; /* 28px */
+  font-size: clamp(1.75rem, 2.2vw + 1rem, var(--text-h1)); /* up to 34px on desktop */
   line-height: 1.4;
   font-weight: 700;
   color: var(--color-ink);
@@ -75,7 +252,7 @@ body,
 }
 
 .clinical-heading-2 {
-  font-size: 1.375rem; /* 22px */
+  font-size: var(--text-h2); /* 22px */
   line-height: 1.4;
   font-weight: 700;
   color: var(--color-ink);
@@ -83,7 +260,7 @@ body,
 }
 
 .clinical-heading-3 {
-  font-size: 1.125rem; /* 18px */
+  font-size: var(--text-h3); /* 18px */
   line-height: 1.4;
   font-weight: 600;
   color: var(--color-ink);
@@ -101,35 +278,113 @@ body,
   unicode-bidi: isolate;
 }
 
+/* Depth Surfaces & Progressive Squircle Corners */
 .clinical-card {
   background-color: var(--color-surface);
   border-radius: var(--radius-card);
-  box-shadow: var(--shadow-card);
+  box-shadow: var(--shadow-level-1);
 }
 
 .clinical-dialog {
   background-color: var(--color-surface);
   border-radius: var(--radius-dialog);
-  box-shadow: var(--shadow-elevated);
+  box-shadow: var(--shadow-level-4);
+}
+
+.clinical-popover {
+  background-color: var(--glass-bg);
+  border: 1px solid var(--glass-border);
+  border-radius: var(--radius-card);
+  box-shadow: var(--shadow-level-3);
+  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate));
+  backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate));
+}
+
+.clinical-glass {
+  background-color: var(--glass-bg);
+  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate));
+  backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate));
+}
+
+.clinical-glass-subtle {
+  background-color: var(--glass-bg-subtle);
+  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate));
+  backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate));
+}
+
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .clinical-glass,
+  .clinical-popover {
+    background-color: var(--glass-solid);
+  }
+  .clinical-glass-subtle {
+    background-color: var(--glass-solid-subtle);
+  }
+}
+
+/* Inset grouped container (hairline rows, zero card-in-card borders) */
+.w1-inset-group {
+  background-color: var(--color-surface);
+  border-radius: var(--radius-card);
+  box-shadow: var(--shadow-level-1);
+  overflow: hidden;
+}
+
+.w1-inset-group > * + * {
+  border-top: 1px solid var(--color-line);
 }
 
 .clinical-control-radius {
   border-radius: var(--radius-control);
 }
 
-.clinical-focus:focus-visible {
-  outline: 2px solid var(--color-primary);
-  outline-offset: 2px;
+@supports (corner-shape: squircle) {
+  .clinical-card,
+  .clinical-dialog,
+  .clinical-popover,
+  .w1-inset-group,
+  .clinical-control-radius {
+    corner-shape: squircle;
+  }
 }
 
+/* Subtle top highlight sheen on primary button (tactile depth, zero decorative gradient wash) */
+.w1-btn-primary {
+  background-color: var(--color-primary);
+  background-image: linear-gradient(180deg, rgba(255, 255, 255, 0.14) 0%, rgba(255, 255, 255, 0) 48%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.24), 0 1px 2px rgba(20, 50, 59, 0.16), 0 4px 10px -2px rgba(11, 114, 133, 0.28);
+}
+
+.w1-btn-primary:hover:not(:disabled) {
+  background-color: var(--color-primary-hover);
+}
+
+.w1-btn-primary:active:not(:disabled) {
+  box-shadow: var(--shadow-press);
+}
+
+/* Glowing Focus Ring (25% primary glow + 2px solid ring) */
+.clinical-focus:focus-visible {
+  outline: 2px solid var(--ring-focus-border);
+  outline-offset: 2px;
+  box-shadow: var(--ring-focus-glow);
+}
+
+.w1-input-focus:focus-visible {
+  outline: 2px solid var(--ring-focus-border);
+  outline-offset: 0px;
+  box-shadow: var(--ring-focus-glow);
+}
+
+/* Press Depth — scale(0.97) with compositor-only transform */
 .clinical-press {
-  transition-property: transform, background-color, border-color, color;
-  transition-duration: var(--motion-fast);
-  transition-timing-function: var(--ease-clinical);
+  transition-property: transform, background-color, border-color, color, opacity;
+  transition-duration: var(--motion-instant);
+  transition-timing-function: var(--ease-standard);
 }
 
 .clinical-press:active:not(:disabled) {
-  transform: scale(0.96);
+  transform: scale(0.97);
 }
 
 /* Expanded 44px touch target without layout shift */
@@ -154,27 +409,432 @@ body,
   scrollbar-width: none;
 }
 
-/* Print protection */
-@media print {
-  body,
-  #root {
-    background-color: #FFFFFF !important;
-    color: #000000 !important;
+/* ============================================================================
+   W1 Motion System — ONLY transform & opacity (plus backdrop blur on sheets)
+   ============================================================================ */
+
+/* RTL Shared-Axis Page Transition */
+@keyframes w1-page-enter {
+  0% {
+    opacity: 0;
+    transform: perspective(1000px) translate3d(-10px, 0, -14px) scale(0.985);
+  }
+  100% {
+    opacity: 1;
+    transform: perspective(1000px) translate3d(0, 0, 0) scale(1);
   }
 }
 
-/* Respect user motion preferences */
+.w1-page-enter {
+  animation: w1-page-enter var(--motion-fast) var(--ease-standard) both;
+}
+
+/* Dialog grow-from-origin + opacity */
+@keyframes w1-dialog-in {
+  0% {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+.w1-dialog-in {
+  animation: w1-dialog-in var(--motion-fast) var(--ease-spring-soft) both;
+}
+
+/* Bottom Sheet slide-up (phones) */
+@keyframes w1-sheet-in {
+  0% {
+    opacity: 0.4;
+    transform: translate3d(0, 32px, 0);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.w1-sheet-in {
+  animation: w1-sheet-in var(--motion-normal) var(--ease-spring-soft) both;
+}
+
+/* RTL End-side Drawer slide-in */
+@keyframes w1-drawer-in {
+  0% {
+    opacity: 0.6;
+    transform: translate3d(-32px, 0, 0);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.w1-drawer-in {
+  animation: w1-drawer-in var(--motion-normal) var(--ease-spring-soft) both;
+}
+
+/* Mobile Nav Drawer (right side in RTL) */
+@keyframes w1-drawer-in-start {
+  0% {
+    opacity: 0.6;
+    transform: translate3d(32px, 0, 0);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.w1-drawer-in-start {
+  animation: w1-drawer-in-start var(--motion-normal) var(--ease-spring-soft) both;
+}
+
+/* Popover reveal */
+@keyframes w1-popover-in {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, -6px, 0) scale(0.98);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+.w1-popover-in {
+  animation: w1-popover-in var(--motion-instant) var(--ease-standard) both;
+}
+
+/* Backdrop opacity + blur ramp */
+@keyframes w1-backdrop-in {
+  0% {
+    opacity: 0;
+    backdrop-filter: blur(0px);
+    -webkit-backdrop-filter: blur(0px);
+  }
+  100% {
+    opacity: 1;
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
+  }
+}
+
+.w1-backdrop-in {
+  animation: w1-backdrop-in var(--motion-fast) var(--ease-standard) both;
+}
+
+/* Dashboard stagger-rise (40ms step, <= 400ms total cap) */
+@keyframes w1-stagger-rise {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 12px, 0);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.w1-stagger-rise {
+  animation: w1-stagger-rise var(--motion-normal) var(--ease-standard) both;
+  animation-delay: calc(var(--stagger-idx, 0) * 40ms);
+}
+
+/* Sparkline compositor-only draw-in (scaleX + opacity) */
+@keyframes w1-sparkline-draw {
+  0% {
+    opacity: 0;
+    transform: scaleX(0);
+  }
+  100% {
+    opacity: 1;
+    transform: scaleX(1);
+  }
+}
+
+.w1-sparkline-draw {
+  transform-origin: left center;
+  animation: w1-sparkline-draw var(--motion-normal) var(--ease-standard) both;
+}
+
+/* Success checkmark pop + tiny scale pulse */
+@keyframes clinical-check-pop {
+  0% {
+    transform: scale(0.76);
+    opacity: 0;
+  }
+  65% {
+    transform: scale(1.08);
+    opacity: 1;
+  }
+  100% {
+    transform: scale(1);
+    opacity: 1;
+  }
+}
+
+.clinical-check-pop,
+.w1-check-pulse {
+  animation: clinical-check-pop var(--motion-success) var(--ease-spring-soft) both;
+}
+
+/* Toast slide-up */
+@keyframes clinical-toast-in {
+  0% {
+    transform: translate3d(0, 10px, 0) scale(0.98);
+    opacity: 0;
+  }
+  100% {
+    transform: translate3d(0, 0, 0) scale(1);
+    opacity: 1;
+  }
+}
+
+.clinical-toast-in {
+  animation: clinical-toast-in var(--motion-fast) var(--ease-spring-soft) both;
+}
+
+/* Loading skeleton shimmer (transform-only opacity pulse for clean compositing) */
+@keyframes clinical-shimmer {
+  0%, 100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.58;
+  }
+}
+
+.clinical-shimmer {
+  background-color: var(--color-skeleton-base);
+  animation: clinical-shimmer 1.4s ease-in-out infinite;
+}
+
+/* 3D Pointer Tilt Card (desktop fine pointer ONLY) */
+.w1-tilt-card {
+  position: relative;
+  overflow: hidden;
+  --tilt-rx: 0deg;
+  --tilt-ry: 0deg;
+  --mx: 50%;
+  --my: 50%;
+  transition: transform var(--motion-fast) var(--ease-standard), box-shadow var(--motion-fast) var(--ease-standard);
+}
+
+.w1-tilt-specular {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity var(--motion-fast) var(--ease-standard);
+  background: radial-gradient(280px circle at var(--mx) var(--my), rgba(255, 255, 255, 0.22), transparent 65%);
+}
+
+.dark .w1-tilt-specular {
+  background: radial-gradient(280px circle at var(--mx) var(--my), rgba(140, 224, 239, 0.14), transparent 65%);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .w1-tilt-card[data-tilting='true'] {
+    transform: perspective(1000px) rotateX(var(--tilt-rx)) rotateY(var(--tilt-ry)) translateZ(4px);
+    box-shadow: var(--shadow-card-lift);
+  }
+  .w1-tilt-card[data-tilting='true'] > .w1-tilt-specular {
+    opacity: 1;
+  }
+}
+
+@media (hover: none), (pointer: coarse) {
+  .w1-tilt-card:active {
+    transform: scale(0.98);
+    box-shadow: var(--shadow-press);
+  }
+}
+
+/* Login 3D Hero Stage (only exception allowed > 400ms continuous float) */
+.w1-hero-stage {
+  --hero-px: 0px;
+  --hero-py: 0px;
+  --hero-rx: 0deg;
+  --hero-ry: 0deg;
+  perspective: 1100px;
+}
+
+.w1-hero-card {
+  transition: transform var(--motion-normal) var(--ease-standard);
+  transform-style: preserve-3d;
+}
+
+@keyframes w1-hero-float-a {
+  0%, 100% {
+    transform: translate3d(var(--hero-px), calc(var(--hero-py) + 0px), 28px) rotateX(calc(var(--hero-rx) + 2deg)) rotateY(calc(var(--hero-ry) - 5deg));
+  }
+  50% {
+    transform: translate3d(var(--hero-px), calc(var(--hero-py) - 8px), 28px) rotateX(calc(var(--hero-rx) + 3.5deg)) rotateY(calc(var(--hero-ry) - 3deg));
+  }
+}
+
+@keyframes w1-hero-float-b {
+  0%, 100% {
+    transform: translate3d(calc(var(--hero-px) * -0.5), calc(var(--hero-py) * 0.6), 44px) rotateX(calc(var(--hero-rx) - 3deg)) rotateY(calc(var(--hero-ry) + 6deg));
+  }
+  50% {
+    transform: translate3d(calc(var(--hero-px) * -0.5), calc(var(--hero-py) * 0.6 + 7px), 44px) rotateX(calc(var(--hero-rx) - 1.5deg)) rotateY(calc(var(--hero-ry) + 4deg));
+  }
+}
+
+@keyframes w1-hero-float-c {
+  0%, 100% {
+    transform: translate3d(calc(var(--hero-px) * 0.4), calc(var(--hero-py) * -0.4), 0px) rotateX(calc(var(--hero-rx) + 4deg)) rotateY(calc(var(--hero-ry) + 8deg));
+  }
+  50% {
+    transform: translate3d(calc(var(--hero-px) * 0.4), calc(var(--hero-py) * -0.4 - 6px), 0px) rotateX(calc(var(--hero-rx) + 2deg)) rotateY(calc(var(--hero-ry) + 6deg));
+  }
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .w1-hero-float-1 { animation: w1-hero-float-a 7.5s ease-in-out infinite; }
+  .w1-hero-float-2 { animation: w1-hero-float-b 8.5s ease-in-out infinite; }
+  .w1-hero-float-3 { animation: w1-hero-float-c 9.5s ease-in-out infinite; }
+}
+
+/* Safe area padding */
+.pb-safe {
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+.pt-safe {
+  padding-top: env(safe-area-inset-top, 0px);
+}
+
+/* ============================================================================
+   Lite Mode (auto on hardwareConcurrency <= 4 || deviceMemory <= 2)
+   No blur, no tilt, no floating hero animation, crisp solid surfaces
+   ============================================================================ */
+html[data-lite='true'] .clinical-glass,
+html[data-lite='true'] .clinical-popover {
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+  background-color: var(--glass-solid) !important;
+}
+
+html[data-lite='true'] .clinical-glass-subtle {
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+  background-color: var(--glass-solid-subtle) !important;
+}
+
+html[data-lite='true'] .w1-tilt-card,
+html[data-lite='true'] .w1-tilt-card[data-tilting='true'] {
+  transform: none !important;
+}
+
+html[data-lite='true'] .w1-tilt-specular {
+  display: none !important;
+}
+
+html[data-lite='true'] .w1-hero-float-1,
+html[data-lite='true'] .w1-hero-float-2,
+html[data-lite='true'] .w1-hero-float-3 {
+  animation: none !important;
+}
+
+html[data-lite='true'] .w1-backdrop-in {
+  animation: none !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
+/* ============================================================================
+   Reduced Motion (OS prefers-reduced-motion OR in-app "تقليل الحركة" switch)
+   Replace every movement with a calm 120ms opacity cross-fade
+   ============================================================================ */
+@keyframes w1-fade-only {
+  0% { opacity: 0; }
+  100% { opacity: 1; }
+}
+
 @media (prefers-reduced-motion: reduce) {
-  *,
-  *::before,
-  *::after {
-    animation-duration: 0.01ms !important;
-    animation-iteration-count: 1 !important;
-    transition-duration: 0.01ms !important;
-    scroll-behavior: auto !important;
+  .w1-page-enter,
+  .w1-dialog-in,
+  .w1-sheet-in,
+  .w1-drawer-in,
+  .w1-drawer-in-start,
+  .w1-popover-in,
+  .w1-stagger-rise,
+  .w1-sparkline-draw,
+  .clinical-toast-in,
+  .clinical-check-pop,
+  .w1-check-pulse {
+    animation: w1-fade-only 120ms ease-out both !important;
+    animation-delay: 0ms !important;
   }
 
+  .w1-backdrop-in {
+    animation: w1-fade-only 120ms ease-out both !important;
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+  }
+
+  .w1-hero-float-1,
+  .w1-hero-float-2,
+  .w1-hero-float-3,
+  .clinical-shimmer {
+    animation: none !important;
+  }
+
+  .w1-tilt-card,
+  .w1-tilt-card[data-tilting='true'],
   .clinical-press:active:not(:disabled) {
     transform: none !important;
   }
+
+  .w1-tilt-specular {
+    display: none !important;
+  }
+
+  * {
+    scroll-behavior: auto !important;
+  }
+}
+
+html[data-reduced-motion='true'] .w1-page-enter,
+html[data-reduced-motion='true'] .w1-dialog-in,
+html[data-reduced-motion='true'] .w1-sheet-in,
+html[data-reduced-motion='true'] .w1-drawer-in,
+html[data-reduced-motion='true'] .w1-drawer-in-start,
+html[data-reduced-motion='true'] .w1-popover-in,
+html[data-reduced-motion='true'] .w1-stagger-rise,
+html[data-reduced-motion='true'] .w1-sparkline-draw,
+html[data-reduced-motion='true'] .clinical-toast-in,
+html[data-reduced-motion='true'] .clinical-check-pop,
+html[data-reduced-motion='true'] .w1-check-pulse {
+  animation: w1-fade-only 120ms ease-out both !important;
+  animation-delay: 0ms !important;
+}
+
+html[data-reduced-motion='true'] .w1-backdrop-in {
+  animation: w1-fade-only 120ms ease-out both !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
+html[data-reduced-motion='true'] .w1-hero-float-1,
+html[data-reduced-motion='true'] .w1-hero-float-2,
+html[data-reduced-motion='true'] .w1-hero-float-3,
+html[data-reduced-motion='true'] .clinical-shimmer {
+  animation: none !important;
+}
+
+html[data-reduced-motion='true'] .w1-tilt-card,
+html[data-reduced-motion='true'] .w1-tilt-card[data-tilting='true'],
+html[data-reduced-motion='true'] .clinical-press:active:not(:disabled) {
+  transform: none !important;
+}
+
+html[data-reduced-motion='true'] .w1-tilt-specular {
+  display: none !important;
 }

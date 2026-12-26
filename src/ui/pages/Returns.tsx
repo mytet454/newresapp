@@ -31,6 +31,7 @@ import {
   detectDateDistanceWarning,
 } from '../../domain/simpleMode';
 import { services } from '../../services';
+import { secureRandomId } from '../../utils/random';
 import { useAuth } from '../context/AuthContext';
 import { useNavigationIntent } from '../context/NavigationIntentContext';
 import { useToast } from '../context/ToastContext';
@@ -41,6 +42,8 @@ import { ConsequenceBox } from '../components/ConsequenceBox';
 import { Column, DataTable, RowAction } from '../components/DataTable';
 import { Input } from '../components/Input';
 import { Modal } from '../components/Modal';
+import { PageHeader } from '../components/PageHeader';
+import { InlineErrorCard } from '../components/PageStateCards';
 import { QuantityInput } from '../components/QuantityInput';
 import { SearchableSelect } from '../components/SearchableSelect';
 import { SegmentedControl } from '../components/SegmentedControl';
@@ -50,11 +53,14 @@ import { TabItem, Tabs } from '../components/Tabs';
 import { formatWesternInt, MoneyText } from '../utils/formatMoney';
 
 function makeReturnOpId(): string {
-  return `op_ret_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+  return secureRandomId('op_ret', '', 6);
 }
+
+import { ReturnPrint, usePrint } from '../print';
 
 export const Returns: React.FC = () => {
   const { user, office } = useAuth();
+  const { print } = usePrint();
   const { consumeIntent } = useNavigationIntent();
   const { showToast } = useToast();
   const { isSimple } = useUiMode();
@@ -826,41 +832,28 @@ export const Returns: React.FC = () => {
         </div>
       ) : (
         <>
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-[var(--color-line)]">
-            <div>
-              <h1 className="clinical-heading-1">{AR_STRINGS.returns.title}</h1>
-              <p className="text-[14px] text-[var(--color-muted)] mt-1 clinical-prose">
-                {AR_STRINGS.returns.subtitle}
-              </p>
-            </div>
-
-            {!isReadOnly && (
-              <Button
-                variant="primary"
-                onClick={initNewReturnForm}
-                leftIcon={<Plus className="w-5 h-5" strokeWidth={1.75} />}
-              >
-                {AR_STRINGS.returns.newReturn}
-              </Button>
-            )}
-          </div>
+          <PageHeader
+            title={AR_STRINGS.returns.title}
+            summary={AR_STRINGS.returns.subtitle}
+            primaryAction={
+              !isReadOnly ? (
+                <Button
+                  variant="primary"
+                  onClick={initNewReturnForm}
+                  leftIcon={<Plus className="w-5 h-5" strokeWidth={1.75} />}
+                >
+                  {AR_STRINGS.returns.newReturn}
+                </Button>
+              ) : undefined
+            }
+          />
 
           {loadError ? (
-            <div
-              role="alert"
-              className="clinical-card p-6 border border-[var(--color-danger-border)] bg-[var(--color-danger-bg)]/40 flex items-center justify-between gap-4"
-            >
-              <span className="text-[14px] font-semibold text-[var(--color-danger-ink)]">
-                {loadError}
-              </span>
-              <Button
-                variant="secondary"
-                onClick={loadData}
-                leftIcon={<RefreshCw className="w-4 h-4" strokeWidth={1.75} />}
-              >
-                إعادة المحاولة
-              </Button>
-            </div>
+            <InlineErrorCard
+              title="تعذر تحميل إشعارات المرتجعات"
+              message={loadError}
+              onRetry={loadData}
+            />
           ) : loading ? (
             <TableSkeleton rows={5} />
           ) : (
@@ -893,105 +886,53 @@ export const Returns: React.FC = () => {
         </>
       )}
 
-      {/* Credit Note Print Modal */}
+      {/* Credit Note Print Modal (renders ReturnPrint; prints via #print-root) */}
       <Modal
         isOpen={!!returnToPrint}
         onClose={() => setReturnToPrint(null)}
         title="معاينة طباعة إشعار المرتجع (RTL)"
         maxWidth="xl"
       >
-        {returnToPrint && (
-          <div className="space-y-4">
-            <div
-              id="printable-section"
-              className="p-8 bg-white border border-[var(--color-line)] rounded-[var(--radius-control)] text-[var(--color-ink)] space-y-5"
-              dir="rtl"
-              lang="ar"
-            >
-              <div className="flex items-center justify-between border-b-2 border-[var(--color-ink)] pb-4">
-                <div>
-                  <h1 className="text-[20px] font-bold">{office?.name || AR_STRINGS.app.title}</h1>
-                  <p className="text-[14px] text-[var(--color-muted)]">
-                    {office?.city} | <span className="num-tabular">{office?.phone}</span>
-                  </p>
-                </div>
-                <div className="text-left text-[14px]">
-                  <div className="font-bold">
-                    {returnToPrint.kind === 'sale_return'
-                      ? 'إشعار دائن — مرتجع مبيعات'
-                      : 'إشعار مدين — مرتجع مشتريات'}
-                  </div>
-                  <div className="num-tabular font-bold text-[var(--color-primary-strong)]">
-                    {returnToPrint.number}
-                  </div>
-                  <div className="num-tabular text-[var(--color-muted)]">
-                    التاريخ: {new Date(returnToPrint.date).toLocaleDateString('en-CA')}
-                  </div>
-                </div>
-              </div>
+        {returnToPrint && (() => {
+          const printDoc = (
+            <ReturnPrint
+              office={office}
+              fallbackOfficeName={AR_STRINGS.app.title}
+              kind={returnToPrint.kind}
+              number={returnToPrint.number}
+              date={returnToPrint.date}
+              partyName={getPartyName(returnToPrint.partyId)}
+              originalInvoiceNumber={returnToPrint.originalInvoiceNumber}
+              lines={returnToPrint.lines.map((l) => ({
+                productName: getProductName(l.productId),
+                batchLabel: getBatchLabel(l.productId, l.batchId),
+                quantity: l.quantity,
+                total: l.total,
+              }))}
+              reason={returnToPrint.reason}
+              total={returnToPrint.total}
+              preparedByName={user?.name}
+            />
+          );
+          return (
+            <div className="space-y-4">
+              {printDoc}
 
-              <div className="grid grid-cols-2 gap-4 p-3 bg-[var(--color-surface-subtle)] border border-[var(--color-line)] rounded-[8px] text-[14px]">
-                <div>
-                  <span className="text-[var(--color-muted)] block">الجهة:</span>
-                  <strong>{getPartyName(returnToPrint.partyId)}</strong>
-                </div>
-                <div>
-                  <span className="text-[var(--color-muted)] block">مرجع الفاتورة الأصلية:</span>
-                  <strong className="num-tabular">{returnToPrint.originalInvoiceNumber}</strong>
-                </div>
-              </div>
-
-              <table className="w-full text-right text-[14px] border border-[var(--color-line)]">
-                <thead className="bg-[var(--color-surface-subtle)] border-b border-[var(--color-line)] font-bold">
-                  <tr>
-                    <th scope="col" className="p-2.5 border-l border-[var(--color-line)]">المادة</th>
-                    <th scope="col" className="p-2.5 border-l border-[var(--color-line)]">الوجبة</th>
-                    <th scope="col" className="p-2.5 border-l border-[var(--color-line)] text-center">الكمية</th>
-                    <th scope="col" className="p-2.5 text-left">القيمة (د.ع)</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[var(--color-line)]">
-                  {returnToPrint.lines.map((l, idx) => (
-                    <tr key={idx}>
-                      <td className="p-2.5 border-l border-[var(--color-line)]">
-                        {getProductName(l.productId)}
-                      </td>
-                      <td className="p-2.5 border-l border-[var(--color-line)] num-tabular">
-                        {getBatchLabel(l.productId, l.batchId)}
-                      </td>
-                      <td className="p-2.5 border-l border-[var(--color-line)] text-center num-tabular">
-                        {l.quantity}
-                      </td>
-                      <td className="p-2.5 text-left font-bold num-tabular">
-                        {formatWesternInt(l.total)}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-
-              <div className="flex justify-between items-center pt-2 border-t border-[var(--color-line)] font-bold">
-                <span>السبب: {returnToPrint.reason}</span>
-                <span className="num-tabular text-[16px]">
-                  الإجمالي: {formatWesternInt(returnToPrint.total)} د.ع
-                </span>
+              <div className="flex justify-end gap-3">
+                <Button variant="secondary" onClick={() => setReturnToPrint(null)}>
+                  {AR_STRINGS.common.back}
+                </Button>
+                <Button
+                  variant="primary"
+                  onClick={() => void print(printDoc, { title: `إشعار مرتجع - ${returnToPrint.number}` })}
+                  leftIcon={<Printer className="w-5 h-5" strokeWidth={1.75} />}
+                >
+                  طباعة الآن
+                </Button>
               </div>
             </div>
-
-            <div className="flex justify-end gap-3">
-              <Button variant="secondary" onClick={() => setReturnToPrint(null)}>
-                {AR_STRINGS.common.back}
-              </Button>
-              <Button
-                variant="primary"
-                onClick={() => window.print()}
-                leftIcon={<Printer className="w-5 h-5" strokeWidth={1.75} />}
-              >
-                طباعة الآن
-              </Button>
-            </div>
-          </div>
-        )}
+          );
+        })()}
       </Modal>
     </div>
   );

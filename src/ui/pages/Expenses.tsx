@@ -6,8 +6,8 @@
  * - Uses MoneyInput, SearchableSelect, SegmentedControl, and StatusBadge
  */
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Banknote, CalendarClock, ChevronDown, ChevronUp, DollarSign, PauseCircle, PlayCircle, Plus, Repeat } from 'lucide-react';
-import { Expense, Party, Payment, RecurringExpense } from '../../domain/types';
+import { Banknote, CalendarClock, ChevronDown, ChevronUp, DollarSign, PauseCircle, PlayCircle, Plus, Repeat, Users } from 'lucide-react';
+import { Expense, InstallmentPlan, Party, Payment, RecurringExpense } from '../../domain/types';
 import { getMonthKey, getTodayYmd } from '../../domain/advancedAccounting';
 import {
   buildExpenseConsequence,
@@ -16,6 +16,7 @@ import {
   formatIqd,
 } from '../../domain/simpleMode';
 import { services } from '../../services';
+import { secureRandomId } from '../../utils/random';
 import { useAuth } from '../context/AuthContext';
 import { useNavigationIntent } from '../context/NavigationIntentContext';
 import { useToast } from '../context/ToastContext';
@@ -28,12 +29,16 @@ import { Column, DataTable } from '../components/DataTable';
 import { Input } from '../components/Input';
 import { Modal } from '../components/Modal';
 import { MoneyInput } from '../components/MoneyInput';
+import { PageHeader } from '../components/PageHeader';
+import { InlineErrorCard } from '../components/PageStateCards';
 import { SearchableSelect } from '../components/SearchableSelect';
 import { SegmentedControl } from '../components/SegmentedControl';
 import { Select } from '../components/Select';
 import { TableSkeleton } from '../components/Skeletons';
 import { StatusBadge } from '../components/StatusBadge';
 import { Tabs } from '../components/Tabs';
+import { CategoryChips, QuickAmountChips } from '../components/QuickAmountChips';
+import { Payroll } from './Payroll';
 
 const EXPENSE_CHIPS = [
   { chip: 'إيجار', category: 'مصاريف إيجار المستودعات', accountCode: '502' },
@@ -43,21 +48,29 @@ const EXPENSE_CHIPS = [
   { chip: 'صيانة', category: 'مصاريف صيانة وتشغيل عامة', accountCode: '502' },
 ];
 
+const QUICK_AMOUNTS = [25000, 50000, 100000, 250000, 500000];
+
 function makeClientOpId(prefix: string): string {
-  return `${prefix}_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+  return secureRandomId(prefix, '', 6);
 }
 
 export const Expenses: React.FC = () => {
   const { user } = useAuth();
-  const { intent, consumeIntent } = useNavigationIntent();
+  const { intent, consumeIntent, navigateWithIntent } = useNavigationIntent();
   const { showToast } = useToast();
   const { isSimple } = useUiMode();
 
-  const [activeTab, setActiveTab] = useState<'expenses' | 'payments' | 'recurring'>('expenses');
+  const canViewPayroll =
+    user?.role === 'owner' || user?.role === 'accountant' || user?.role === 'external_accountant';
+
+  const [activeTab, setActiveTab] = useState<
+    'payments' | 'expenses' | 'installments' | 'payroll' | 'recurring'
+  >('payments');
   const [expenses, setExpenses] = useState<Expense[]>([]);
   const [payments, setPayments] = useState<Payment[]>([]);
   const [parties, setParties] = useState<Party[]>([]);
   const [recurringList, setRecurringList] = useState<RecurringExpense[]>([]);
+  const [installmentPlans, setInstallmentPlans] = useState<InstallmentPlan[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
   const [loadError, setLoadError] = useState<string | null>(null);
 
@@ -122,16 +135,18 @@ export const Expenses: React.FC = () => {
     try {
       setLoading(true);
       setLoadError(null);
-      const [expData, payData, partData, recData] = await Promise.all([
+      const [expData, payData, partData, recData, instData] = await Promise.all([
         services.getExpenses(user),
         services.getPayments(user),
         services.getParties(user),
         services.getRecurringExpenses(user),
+        services.getInstallmentPlans(user).catch(() => [] as InstallmentPlan[]),
       ]);
       setExpenses(expData);
       setPayments(payData);
       setParties(partData);
       setRecurringList(recData);
+      setInstallmentPlans(instData);
     } catch (err: any) {
       setLoadError(
         err.message ||
@@ -198,6 +213,8 @@ export const Expenses: React.FC = () => {
     if (
       consumed.subTab === 'payments' ||
       consumed.subTab === 'expenses' ||
+      consumed.subTab === 'installments' ||
+      consumed.subTab === 'payroll' ||
       consumed.subTab === 'recurring'
     ) {
       setActiveTab(consumed.subTab);
@@ -577,18 +594,93 @@ export const Expenses: React.FC = () => {
     },
   ];
 
+  const installmentColumns: Column<InstallmentPlan>[] = [
+    {
+      key: 'invoiceNumber',
+      header: 'الفاتورة والعميل',
+      sortable: true,
+      alwaysVisible: true,
+      mobilePriority: 1,
+      searchValue: (item) => `${item.invoiceNumber} ${item.partyName}`,
+      render: (item) => (
+        <div>
+          <span className="num-tabular font-semibold text-[var(--color-ink)] block">
+            {item.invoiceNumber}
+          </span>
+          <span className="text-[13px] text-[var(--color-muted)] block">{item.partyName}</span>
+        </div>
+      ),
+    },
+    {
+      key: 'financedAmount',
+      header: 'المبلغ المقسط',
+      align: 'left',
+      mobilePriority: 'hide',
+      render: (item) => <MoneyText amount={item.financedAmount} size="sm" />,
+    },
+    {
+      key: 'remainingBalance',
+      header: 'المتبقي',
+      align: 'left',
+      alwaysVisible: true,
+      mobilePriority: 2,
+      render: (item) => (
+        <MoneyText
+          amount={item.remainingBalance}
+          size="md"
+          tone={item.remainingBalance > 0 ? 'warning' : 'muted'}
+        />
+      ),
+    },
+    {
+      key: 'status',
+      header: 'الحالة',
+      alwaysVisible: true,
+      mobilePriority: 'status',
+      render: (item) => {
+        const overdueCount = item.items.filter((it) => it.status === 'overdue').length;
+        if (item.remainingBalance <= 0) {
+          return (
+            <StatusBadge variant="success" size="sm">
+              مكتمل
+            </StatusBadge>
+          );
+        }
+        if (overdueCount > 0) {
+          return (
+            <StatusBadge variant="danger" size="sm">
+              متأخر ({overdueCount})
+            </StatusBadge>
+          );
+        }
+        return (
+          <StatusBadge variant="teal" size="sm">
+            نشط
+          </StatusBadge>
+        );
+      },
+    },
+  ];
+
   return (
     <div className="space-y-6" dir="rtl">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-[var(--color-line)]">
-        <div>
-          <h1 className="clinical-heading-1">{AR_STRINGS.expenses.title}</h1>
-          <p className="text-[14px] text-[var(--color-muted)] mt-1 clinical-prose">
-            {AR_STRINGS.expenses.subtitle}
-          </p>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2">
-          {activeTab === 'expenses' ? (
+      <PageHeader
+        title="المال"
+        summary="السندات، المصاريف، الأقساط، الرواتب والمصاريف الثابتة في مكان واحد."
+        secondaryActions={
+          activeTab === 'recurring' ? (
+            <Button
+              variant="secondary"
+              onClick={handleRunRecurringNow}
+              isLoading={runningRecurring}
+              leftIcon={<Repeat className="w-4 h-4" strokeWidth={1.75} />}
+            >
+              {AR_STRINGS.recurringExpenses.runNow}
+            </Button>
+          ) : undefined
+        }
+        primaryAction={
+          activeTab === 'expenses' ? (
             <Button
               variant="primary"
               onClick={openExpenseModal}
@@ -604,69 +696,81 @@ export const Expenses: React.FC = () => {
             >
               {AR_STRINGS.payments.addPayment}
             </Button>
-          ) : (
-            <>
-              <Button
-                variant="secondary"
-                onClick={handleRunRecurringNow}
-                isLoading={runningRecurring}
-                leftIcon={<Repeat className="w-5 h-5" strokeWidth={1.75} />}
-              >
-                {AR_STRINGS.recurringExpenses.runNow}
-              </Button>
-              <Button
-                variant="primary"
-                onClick={() => {
-                  setFormError(null);
-                  setIsRecurringModalOpen(true);
-                }}
-                leftIcon={<Plus className="w-5 h-5" strokeWidth={1.75} />}
-              >
-                {AR_STRINGS.recurringExpenses.addTemplate}
-              </Button>
-            </>
-          )}
-        </div>
-      </div>
+          ) : activeTab === 'recurring' ? (
+            <Button
+              variant="primary"
+              onClick={() => {
+                setFormError(null);
+                setIsRecurringModalOpen(true);
+              }}
+              leftIcon={<Plus className="w-5 h-5" strokeWidth={1.75} />}
+            >
+              {AR_STRINGS.recurringExpenses.addTemplate}
+            </Button>
+          ) : activeTab === 'installments' ? (
+            <Button
+              variant="secondary"
+              onClick={() => navigateWithIntent('invoices', { subTab: 'installments' })}
+            >
+              إدارة الخطط
+            </Button>
+          ) : undefined
+        }
+      />
 
       <Tabs
         tabs={[
           {
-            key: 'expenses',
-            label: 'المصاريف التشغيلية',
-            icon: <DollarSign className="w-5 h-5" strokeWidth={1.75} />,
-          },
-          {
             key: 'payments',
-            label: 'سندات القبض والدفع',
+            label: 'سندات',
             icon: <Banknote className="w-5 h-5" strokeWidth={1.75} />,
           },
           {
-            key: 'recurring',
-            label: AR_STRINGS.recurringExpenses.tabLabel,
+            key: 'expenses',
+            label: 'مصاريف',
+            icon: <DollarSign className="w-5 h-5" strokeWidth={1.75} />,
+          },
+          {
+            key: 'installments',
+            label: 'أقساط',
             icon: <CalendarClock className="w-5 h-5" strokeWidth={1.75} />,
-            count: recurringList.length,
+            count: installmentPlans.filter((p) => p.remainingBalance > 0).length || undefined,
+          },
+          ...(canViewPayroll
+            ? [
+                {
+                  key: 'payroll',
+                  label: 'رواتب',
+                  icon: <Users className="w-5 h-5" strokeWidth={1.75} />,
+                },
+              ]
+            : []),
+          {
+            key: 'recurring',
+            label: 'متكررة',
+            icon: <Repeat className="w-5 h-5" strokeWidth={1.75} />,
+            count: recurringList.length || undefined,
           },
         ]}
         activeKey={activeTab}
-        onChange={(tab) => setActiveTab(tab as 'expenses' | 'payments' | 'recurring')}
+        onChange={(tab) =>
+          setActiveTab(
+            tab as 'payments' | 'expenses' | 'installments' | 'payroll' | 'recurring'
+          )
+        }
       />
 
-      {loadError && (
-        <div
-          role="alert"
-          className="p-4 rounded-[var(--radius-control)] bg-[var(--color-danger-bg)] border border-[var(--color-danger-border)] flex items-center justify-between gap-3"
-        >
-          <span className="text-[14px] font-semibold text-[var(--color-danger-ink)]">
-            {loadError}
-          </span>
-          <Button variant="secondary" size="sm" onClick={loadData}>
-            إعادة المحاولة
-          </Button>
-        </div>
+      {loadError && activeTab !== 'payroll' && (
+        <InlineErrorCard
+          title="تعذر تحميل المصاريف والمدفوعات"
+          message={loadError}
+          onRetry={loadData}
+        />
       )}
 
-      {loading ? (
+      {activeTab === 'payroll' && canViewPayroll ? (
+        <Payroll embedded />
+      ) : loading ? (
         <TableSkeleton rows={6} />
       ) : activeTab === 'expenses' ? (
         <DataTable<Expense>
@@ -676,6 +780,9 @@ export const Expenses: React.FC = () => {
           keyExtractor={(item) => item.id}
           exportFileName="expenses"
           dateAccessor={(item) => item.date}
+          groupByDate={(item) => item.date}
+          columnPickerKey="money_expenses"
+          hideEmptyColumns
           emptyTitle="لا توجد مصاريف مسجلة"
           emptyDescription="تعرض هذه الشاشة مصاريف المكتب التشغيلية؛ سجّل أول مصروف لتحديث الصندوق."
           emptyActionLabel={AR_STRINGS.expenses.addExpense}
@@ -689,10 +796,28 @@ export const Expenses: React.FC = () => {
           keyExtractor={(item) => item.id}
           exportFileName="payments"
           dateAccessor={(item) => item.date}
+          groupByDate={(item) => item.date}
+          columnPickerKey="money_payments"
+          hideEmptyColumns
           emptyTitle="لا توجد سندات مسجلة"
           emptyDescription="تعرض هذه الشاشة سندات القبض من العملاء وسندات الدفع للموردين؛ سجّل أول سند للبدء."
           emptyActionLabel={AR_STRINGS.payments.addPayment}
           onEmptyAction={() => openPaymentModal('in')}
+        />
+      ) : activeTab === 'installments' ? (
+        <DataTable<InstallmentPlan>
+          title="خطط الأقساط"
+          columns={installmentColumns}
+          data={installmentPlans}
+          keyExtractor={(item) => item.id}
+          exportFileName="installment_plans"
+          columnPickerKey="money_installments"
+          hideEmptyColumns
+          emptyTitle="لا توجد خطط تقسيط"
+          emptyDescription="يمكنك إنشاء خطة تقسيط من داخل أي فاتورة بيع غير مسددة بالكامل."
+          emptyActionLabel="فتح الفواتير"
+          onEmptyAction={() => navigateWithIntent('invoices', { subTab: 'installments' })}
+          onRowClick={() => navigateWithIntent('invoices', { subTab: 'installments' })}
         />
       ) : (
         <div className="space-y-4">
@@ -706,6 +831,8 @@ export const Expenses: React.FC = () => {
             columns={recurringColumns}
             data={recurringList}
             keyExtractor={(item) => item.id}
+            columnPickerKey="money_recurring"
+            hideEmptyColumns
             emptyTitle="لا توجد مصاريف متكررة مبرمجة"
             emptyDescription="أضف مصروف الإيجار أو الكهرباء أو الإنترنت ليتم تسجيله شهرياً تلقائياً."
             emptyActionLabel={AR_STRINGS.recurringExpenses.addTemplate}
@@ -733,30 +860,12 @@ export const Expenses: React.FC = () => {
             </div>
           )}
 
-          <div className="space-y-2">
-            <span className="block text-[14px] font-semibold text-[var(--color-ink)]">
-              اختر نوع المصروف سريعاً
-            </span>
-            <div className="flex flex-wrap gap-2">
-              {EXPENSE_CHIPS.map((c) => {
-                const active = expCategory === c.category;
-                return (
-                  <button
-                    key={c.chip}
-                    type="button"
-                    onClick={() => setExpCategory(c.category)}
-                    className={`min-h-[40px] px-3.5 rounded-[var(--radius-control)] border text-[14px] font-semibold transition-colors cursor-pointer clinical-focus ${
-                      active
-                        ? 'bg-[var(--color-primary)] text-white border-[var(--color-primary)]'
-                        : 'bg-[var(--color-surface)] text-[var(--color-ink)] border-[var(--color-control-border)] hover:border-[var(--color-primary)]'
-                    }`}
-                  >
-                    {c.chip}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
+          <CategoryChips
+            label="تصنيف سريع"
+            items={EXPENSE_CHIPS.map((c) => ({ value: c.category, label: c.chip }))}
+            value={expCategory}
+            onChange={(val) => setExpCategory(val)}
+          />
 
           <Select
             label={AR_STRINGS.expenses.category}
@@ -801,6 +910,15 @@ export const Expenses: React.FC = () => {
             onBlur={() => setExpFieldErrors({ amount: validateExpAmount(expAmount) })}
             error={expFieldErrors.amount}
             required
+          />
+
+          <QuickAmountChips
+            amounts={QUICK_AMOUNTS}
+            selectedAmount={expAmount}
+            onSelectAmount={(amt) => {
+              setExpAmount(amt);
+              setExpFieldErrors({});
+            }}
           />
 
           <div className="space-y-1.5">
@@ -1005,6 +1123,15 @@ export const Expenses: React.FC = () => {
             onBlur={() => setPayFieldErrors((p) => ({ ...p, amount: validatePayAmount(payAmount) }))}
             error={payFieldErrors.amount}
             required
+          />
+
+          <QuickAmountChips
+            amounts={QUICK_AMOUNTS}
+            selectedAmount={payAmount}
+            onSelectAmount={(amt) => {
+              setPayAmount(amt);
+              setPayFieldErrors((p) => ({ ...p, amount: undefined }));
+            }}
           />
 
           <div className="space-y-1.5">

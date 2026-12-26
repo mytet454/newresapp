@@ -4,6 +4,8 @@
  * No React and no storage inside.
  */
 
+import { APP_CONFIG } from '../config/appConfig';
+
 export type UserRole =
   | 'owner'
   | 'accountant'
@@ -22,6 +24,9 @@ export interface Office {
   phone: string;
   status: MerchantStatus;
   licenseFile?: string;
+  licenseFileId?: string;
+  licenseFileType?: string;
+  licenseFileSize?: number;
   licenseUploadedAt?: string;
   licenseDataUrl?: string;
   rejectionReason?: string;
@@ -1069,7 +1074,11 @@ export const NAV_ITEMS_REGISTRY: NavItemConfig[] = [
  * Pure function: get allowed navigation items for a given role
  */
 export function getAllowedNavItems(role: UserRole): NavItemConfig[] {
-  return NAV_ITEMS_REGISTRY.filter((item) => item.allowedRoles.includes(role));
+  return NAV_ITEMS_REGISTRY.filter(
+    (item) =>
+      item.allowedRoles.includes(role) &&
+      (item.key !== 'self_test' || APP_CONFIG.demoMode)
+  );
 }
 
 /**

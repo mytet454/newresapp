@@ -15,13 +15,15 @@ import {
   Calendar,
   ChevronLeft,
   ChevronRight,
+  Columns3,
   Download,
-  MoreVertical,
+  MoreHorizontal,
   Search,
   SlidersHorizontal,
   X,
 } from 'lucide-react';
 import { sanitizeCsvCell } from '../../domain/security';
+import { useAuth } from '../context/AuthContext';
 import { Button } from './Button';
 import { Drawer } from './Drawer';
 import { EmptyState } from './EmptyState';
@@ -34,6 +36,9 @@ export interface Column<T> {
   searchValue?: (item: T) => string;
   align?: 'right' | 'left' | 'center';
   mobilePriority?: 1 | 2 | 'status' | 'hide';
+  defaultHidden?: boolean;
+  alwaysVisible?: boolean;
+  isEmpty?: (item: T) => boolean;
 }
 
 export interface RowAction<T> {
@@ -61,7 +66,11 @@ export interface DataTableProps<T> {
   onEmptyAction?: () => void;
   exportFileName?: string;
   dateAccessor?: (item: T) => string;
+  groupByDate?: (item: T) => string | null | undefined;
   rowActions?: (item: T) => RowAction<T>[];
+  primaryRowAction?: (item: T) => RowAction<T> | null;
+  columnPickerKey?: string;
+  hideEmptyColumns?: boolean;
   renderPreview?: (item: T, close: () => void) => React.ReactNode;
   previewTitle?: (item: T) => string;
   previewSubtitle?: (item: T) => string;
@@ -69,6 +78,32 @@ export interface DataTableProps<T> {
   onOpenFullPage?: (item: T) => void;
   onRowClick?: (item: T) => void;
   initialSearch?: string;
+}
+
+function formatDateGroupLabel(raw: string): string {
+  const isoDay = raw.slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(isoDay)) return raw;
+  const now = new Date();
+  const todayIso = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(
+    now.getDate()
+  ).padStart(2, '0')}`;
+  const yest = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1);
+  const yestIso = `${yest.getFullYear()}-${String(yest.getMonth() + 1).padStart(2, '0')}-${String(
+    yest.getDate()
+  ).padStart(2, '0')}`;
+  if (isoDay === todayIso) return 'اليوم';
+  if (isoDay === yestIso) return 'أمس';
+  const [y, m, d] = isoDay.split('-').map(Number);
+  const dt = new Date(y, m - 1, d);
+  try {
+    return dt.toLocaleDateString('ar-IQ', {
+      day: 'numeric',
+      month: 'long',
+      year: y === now.getFullYear() ? undefined : 'numeric',
+    });
+  } catch {
+    return isoDay;
+  }
 }
 
 export function DataTable<T extends Record<string, any>>({
@@ -87,7 +122,11 @@ export function DataTable<T extends Record<string, any>>({
   onEmptyAction,
   exportFileName = 'data_export',
   dateAccessor,
+  groupByDate,
   rowActions,
+  primaryRowAction,
+  columnPickerKey,
+  hideEmptyColumns = true,
   renderPreview,
   previewTitle,
   previewSubtitle,
@@ -96,6 +135,33 @@ export function DataTable<T extends Record<string, any>>({
   onRowClick,
   initialSearch = '',
 }: DataTableProps<T>) {
+  const { user } = useAuth();
+  const storageKey = columnPickerKey
+    ? `med_tbl_cols_${user?.id || 'anon'}_${columnPickerKey}`
+    : null;
+
+  const getDefaultHiddenSet = () =>
+    new Set(columns.filter((c) => c.defaultHidden && !c.alwaysVisible).map((c) => c.key));
+
+  const [hiddenColKeys, setHiddenColKeys] = useState<string[]>(() => {
+    if (storageKey) {
+      try {
+        const raw = window.localStorage.getItem(storageKey);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (Array.isArray(parsed)) {
+            return parsed.filter((k) => typeof k === 'string');
+          }
+        }
+      } catch {
+        // ignore storage errors
+      }
+    }
+    return Array.from(getDefaultHiddenSet());
+  });
+  const [showColPicker, setShowColPicker] = useState(false);
+  const colPickerRef = useRef<HTMLDivElement | null>(null);
+
   const [searchQuery, setSearchQuery] = useState(initialSearch);
   const [sortKey, setSortKey] = useState<string | null>(null);
   const [sortDirection, setSortDirection] = useState<'asc' | 'desc'>('asc');
@@ -109,6 +175,37 @@ export function DataTable<T extends Record<string, any>>({
   const [openMenuId, setOpenMenuId] = useState<string | null>(null);
   const desktopMenuRef = useRef<HTMLDivElement | null>(null);
   const mobileMenuRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!storageKey) return;
+    try {
+      const raw = window.localStorage.getItem(storageKey);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) {
+          setHiddenColKeys(parsed.filter((k) => typeof k === 'string'));
+          return;
+        }
+      }
+    } catch {
+      // ignore storage errors
+    }
+    setHiddenColKeys(
+      columns.filter((c) => c.defaultHidden && !c.alwaysVisible).map((c) => c.key)
+    );
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [storageKey]);
+
+  const updateHiddenCols = (next: string[]) => {
+    setHiddenColKeys(next);
+    if (storageKey) {
+      try {
+        window.localStorage.setItem(storageKey, JSON.stringify(next));
+      } catch {
+        // ignore storage errors
+      }
+    }
+  };
 
   useEffect(() => {
     if (initialSearch !== undefined && initialSearch !== '') {
@@ -131,6 +228,18 @@ export function DataTable<T extends Record<string, any>>({
     }
     return () => document.removeEventListener('mousedown', closeMenus);
   }, [openMenuId]);
+
+  useEffect(() => {
+    const closePicker = (e: MouseEvent) => {
+      if (!colPickerRef.current?.contains(e.target as Node)) {
+        setShowColPicker(false);
+      }
+    };
+    if (showColPicker) {
+      document.addEventListener('mousedown', closePicker);
+    }
+    return () => document.removeEventListener('mousedown', closePicker);
+  }, [showColPicker]);
 
   const filteredData = useMemo(() => {
     let result = [...data];
@@ -200,7 +309,7 @@ export function DataTable<T extends Record<string, any>>({
 
   const handleExportCSV = () => {
     if (!filteredData.length) return;
-    const exportCols = columns.filter((c) => c.key !== 'actions');
+    const exportCols = columns.filter((c) => c.key !== 'actions' && !emptyColKeys.has(c.key));
     const headers = exportCols
       .map((c) => `"${sanitizeCsvCell(c.header).replace(/"/g, '""')}"`)
       .join(',');
@@ -238,20 +347,67 @@ export function DataTable<T extends Record<string, any>>({
     setPreviewItem(item);
   };
 
+  // Auto-hide columns that are completely empty for every row when hideEmptyColumns is enabled
+  const emptyColKeys = useMemo(() => {
+    if (!hideEmptyColumns || data.length === 0) return new Set<string>();
+    const empty = new Set<string>();
+    for (const col of columns) {
+      if (col.key === 'actions' || col.alwaysVisible) continue;
+      if (col.isEmpty) {
+        if (data.every((item) => col.isEmpty!(item))) empty.add(col.key);
+        continue;
+      }
+      // Only auto-hide non-custom-rendered columns or columns that have searchValue or direct primitive values
+      const hasDirectVal = data.some((item) => {
+        const val = item[col.key];
+        return val !== undefined && val !== null && String(val).trim() !== '';
+      });
+      if (!col.render && !col.searchValue && !hasDirectVal) {
+        empty.add(col.key);
+      } else if (col.searchValue) {
+        const hasSearchVal = data.some((item) => col.searchValue!(item).trim() !== '');
+        if (!hasSearchVal) empty.add(col.key);
+      }
+    }
+    return empty;
+  }, [columns, data, hideEmptyColumns]);
+
+  const hiddenSet = useMemo(() => new Set(hiddenColKeys), [hiddenColKeys]);
+
+  const visibleColumns = useMemo(() => {
+    const filtered = columns.filter((col) => {
+      if (col.key === 'actions') return true;
+      if (emptyColKeys.has(col.key)) return false;
+      if (col.alwaysVisible) return true;
+      if (columnPickerKey && hiddenSet.has(col.key)) return false;
+      if (!columnPickerKey && col.defaultHidden) return false;
+      return true;
+    });
+    return filtered.length > 0 ? filtered : columns.slice(0, 1);
+  }, [columns, emptyColKeys, hiddenSet, columnPickerKey]);
+
+  const pickableColumns = useMemo(
+    () => columns.filter((c) => c.key !== 'actions' && !emptyColKeys.has(c.key)),
+    [columns, emptyColKeys]
+  );
+
   // Identify two primary columns + optional status column for clean mobile card rendering
   const mobileColumns = useMemo(() => {
-    const nonActionCols = columns.filter((c) => c.key !== 'actions' && c.mobilePriority !== 'hide');
+    const nonActionCols = visibleColumns.filter(
+      (c) => c.key !== 'actions' && c.mobilePriority !== 'hide'
+    );
     const primary = nonActionCols.find((c) => c.mobilePriority === 1) || nonActionCols[0];
     const secondary =
       nonActionCols.find((c) => c.mobilePriority === 2 && c !== primary) ||
       nonActionCols.find((c) => c !== primary && c.key !== 'status') ||
       nonActionCols[1];
     const statusCol = nonActionCols.find((c) => c.mobilePriority === 'status' || c.key === 'status');
-    const actionCol = columns.find((c) => c.key === 'actions');
+    const actionCol = visibleColumns.find((c) => c.key === 'actions');
     return { primary, secondary, statusCol, actionCol };
-  }, [columns]);
+  }, [visibleColumns]);
 
   const rowPadding = density === 'compact' ? 'py-2 px-3.5' : 'py-3.5 px-4';
+  const hasActionsColumn = Boolean(rowActions || primaryRowAction);
 
   return (
     <div className="w-full space-y-3" dir="rtl">
@@ -362,16 +518,87 @@ export function DataTable<T extends Record<string, any>>({
               </Button>
             )}
 
+            {columnPickerKey && pickableColumns.length > 0 && (
+              <div ref={colPickerRef} className="relative hidden md:block">
+                <button
+                  type="button"
+                  onClick={() => setShowColPicker((s) => !s)}
+                  aria-expanded={showColPicker}
+                  data-testid={`col-picker-${columnPickerKey}`}
+                  className="inline-flex items-center gap-1.5 px-3 min-h-[44px] rounded-[var(--radius-control)] bg-[var(--color-surface)] border border-[var(--color-control-border)] text-[14px] font-semibold text-[var(--color-ink)] hover:bg-[var(--color-surface-subtle)] cursor-pointer clinical-press clinical-focus"
+                >
+                  <Columns3 className="w-4 h-4 text-[var(--color-muted)]" strokeWidth={1.75} />
+                  <span>الأعمدة</span>
+                </button>
+                {showColPicker && (
+                  <div className="absolute left-0 top-full mt-1.5 w-56 clinical-dialog border border-[var(--color-line)] p-2 z-30 space-y-1">
+                    <div className="flex items-center justify-between px-2 py-1 border-b border-[var(--color-line)]">
+                      <span className="text-[12px] font-bold text-[var(--color-muted)]">
+                        إظهار الأعمدة
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          updateHiddenCols(
+                            columns
+                              .filter((c) => c.defaultHidden && !c.alwaysVisible)
+                              .map((c) => c.key)
+                          )
+                        }
+                        className="text-[12px] font-semibold text-[var(--color-primary-strong)] hover:underline cursor-pointer"
+                      >
+                        الافتراضي
+                      </button>
+                    </div>
+                    <div className="max-h-60 overflow-y-auto space-y-0.5 pt-1">
+                      {pickableColumns.map((col) => {
+                        const checked = col.alwaysVisible || !hiddenSet.has(col.key);
+                        return (
+                          <label
+                            key={col.key}
+                            className={`flex items-center gap-2.5 px-2 py-1.5 min-h-[36px] rounded-[var(--radius-control)] text-[13px] font-medium ${
+                              col.alwaysVisible
+                                ? 'opacity-60 cursor-not-allowed'
+                                : 'hover:bg-[var(--color-surface-subtle)] cursor-pointer'
+                            }`}
+                          >
+                            <input
+                              type="checkbox"
+                              checked={checked}
+                              disabled={col.alwaysVisible}
+                              onChange={() => {
+                                if (col.alwaysVisible) return;
+                                const next = new Set(hiddenSet);
+                                if (next.has(col.key)) {
+                                  next.delete(col.key);
+                                } else {
+                                  next.add(col.key);
+                                }
+                                updateHiddenCols(Array.from(next));
+                              }}
+                              className="w-4 h-4 accent-[var(--color-primary)]"
+                            />
+                            <span className="text-[var(--color-ink)] truncate">{col.header}</span>
+                          </label>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+
             <button
               type="button"
               onClick={() =>
                 setDensity((d) => (d === 'comfortable' ? 'compact' : 'comfortable'))
               }
               title="تبديل كثافة عرض الجدول"
+              aria-label="تبديل كثافة الجدول"
               className="hidden md:inline-flex items-center gap-1.5 px-3 min-h-[44px] rounded-[var(--radius-control)] bg-[var(--color-surface)] border border-[var(--color-control-border)] text-[14px] font-semibold text-[var(--color-ink)] hover:bg-[var(--color-surface-subtle)] cursor-pointer clinical-press clinical-focus"
             >
               <SlidersHorizontal className="w-4 h-4 text-[var(--color-muted)]" strokeWidth={1.75} />
-              <span>{density === 'comfortable' ? 'كثافة: مريح' : 'كثافة: مضغوط'}</span>
+              <span>{density === 'comfortable' ? 'مريح' : 'مضغوط'}</span>
             </button>
 
             <Button
@@ -379,7 +606,7 @@ export function DataTable<T extends Record<string, any>>({
               size="sm"
               onClick={handleExportCSV}
               disabled={filteredData.length === 0}
-              leftIcon={<Download className="w-5 h-5" strokeWidth={1.75} />}
+              leftIcon={<Download className="w-4 h-4" strokeWidth={1.75} />}
             >
               تصدير CSV
             </Button>
@@ -445,14 +672,17 @@ export function DataTable<T extends Record<string, any>>({
         <>
           {/* Desktop Table View directly on canvas with crisp white rows + 1px lines */}
           <div
-            className={`hidden md:block bg-[var(--color-surface)] border border-[var(--color-line)] rounded-[var(--radius-card)] ${
+            className={`hidden md:block bg-[var(--color-surface)] rounded-[var(--radius-card)] shadow-[var(--shadow-level-1)] ${
               openMenuId ? 'overflow-visible' : 'overflow-x-auto'
             }`}
           >
-            <table className="w-full text-right border-collapse">
-              <thead className="sticky top-0 z-10 bg-[var(--color-surface-subtle)] border-b border-[var(--color-line)]">
+            <table
+              className="w-full text-right border-collapse"
+              data-visible-cols={visibleColumns.filter((c) => c.key !== 'actions').length}
+            >
+              <thead className="sticky top-0 z-10 clinical-glass-subtle border-b border-[var(--color-line)]">
                 <tr className="text-[14px] font-semibold text-[var(--color-ink)] select-none">
-                  {columns.map((col) => (
+                  {visibleColumns.map((col) => (
                     <th
                       key={col.key}
                       scope="col"
@@ -492,98 +722,134 @@ export function DataTable<T extends Record<string, any>>({
                       </div>
                     </th>
                   ))}
-                  {rowActions && (
-                    <th scope="col" className="py-3 px-3 text-left w-14">
+                  {hasActionsColumn && (
+                    <th scope="col" className="py-3 px-3 text-left whitespace-nowrap w-28">
                       إجراء
                     </th>
                   )}
                 </tr>
               </thead>
-              <tbody className="divide-y divide-[var(--color-line)] text-[16px] text-[var(--color-ink)]">
+              <tbody className="divide-y divide-[var(--color-line)] text-[15px] text-[var(--color-ink)]">
                 {(() => {
                   const seenKeys = new Map<string, number>();
+                  let lastGroupLabel: string | null = null;
+                  const totalColSpan = visibleColumns.length + (hasActionsColumn ? 1 : 0);
+
                   return paginatedData.map((item) => {
                     const rawId = String(keyExtractor(item) ?? '');
                     const count = seenKeys.get(rawId) || 0;
                     seenKeys.set(rawId, count + 1);
                     const itemId = count === 0 ? rawId : `${rawId}__dup_${count}`;
+                    const inlineAct = primaryRowAction ? primaryRowAction(item) : null;
                     const visibleRowActions = rowActions
                       ? rowActions(item).filter((a) => !a.hidden || !a.hidden(item))
                       : [];
+                    const rawGroup = groupByDate ? groupByDate(item) : null;
+                    const groupLabel = rawGroup ? formatDateGroupLabel(rawGroup) : null;
+                    const showGroupHeader = Boolean(groupLabel && groupLabel !== lastGroupLabel);
+                    if (groupLabel) lastGroupLabel = groupLabel;
 
                     return (
-                      <tr
-                        key={itemId}
-                        onClick={() => handleOpenPreview(item)}
-                        className="hover:bg-[var(--color-primary-soft)]/35 transition-colors duration-150 cursor-pointer"
-                      >
-                        {columns.map((col) => (
-                          <td
-                            key={col.key}
-                          onClick={(e) => {
-                            if (col.key === 'actions') e.stopPropagation();
-                          }}
-                          className={`${rowPadding} align-middle ${
-                            col.align === 'left'
-                              ? 'text-left'
-                              : col.align === 'center'
-                              ? 'text-center'
-                              : 'text-right'
-                          }`}
-                        >
-                          {col.render ? col.render(item) : item[col.key]}
-                        </td>
-                      ))}
-
-                      {rowActions && (
-                        <td
-                          className={`${rowPadding} align-middle text-left relative`}
-                          onClick={(e) => e.stopPropagation()}
-                        >
-                          {visibleRowActions.length > 0 && (
-                            <div
-                              ref={openMenuId === itemId ? desktopMenuRef : undefined}
-                              className="inline-block relative"
+                      <React.Fragment key={itemId}>
+                        {showGroupHeader && (
+                          <tr className="bg-[var(--color-surface-subtle)]/75">
+                            <td
+                              colSpan={totalColSpan}
+                              className="py-1.5 px-4 text-[12px] font-bold text-[var(--color-muted)] border-b border-[var(--color-line)]"
                             >
-                              <button
-                                type="button"
-                                aria-label="إجراءات السجل"
-                                aria-expanded={openMenuId === itemId}
-                                onClick={() =>
-                                  setOpenMenuId((prev) => (prev === itemId ? null : itemId))
-                                }
-                                className="min-w-[44px] min-h-[44px] rounded-[var(--radius-control)] inline-flex items-center justify-center text-[var(--color-ink)] hover:bg-[var(--color-surface-subtle)] clinical-press clinical-focus cursor-pointer"
-                              >
-                                <MoreVertical className="w-5 h-5" strokeWidth={1.75} />
-                              </button>
+                              {groupLabel}
+                            </td>
+                          </tr>
+                        )}
+                        <tr
+                          onClick={() => handleOpenPreview(item)}
+                          className="hover:bg-[var(--color-primary-soft)]/35 transition-colors duration-150 cursor-pointer"
+                        >
+                          {visibleColumns.map((col) => (
+                            <td
+                              key={col.key}
+                              onClick={(e) => {
+                                if (col.key === 'actions') e.stopPropagation();
+                              }}
+                              className={`${rowPadding} align-middle ${
+                                col.align === 'left'
+                                  ? 'text-left'
+                                  : col.align === 'center'
+                                  ? 'text-center'
+                                  : 'text-right'
+                              }`}
+                            >
+                              {col.render ? col.render(item) : item[col.key]}
+                            </td>
+                          ))}
 
-                              {openMenuId === itemId && (
-                                <div className="absolute left-0 top-full mt-1 w-48 clinical-dialog border border-[var(--color-line)] py-1 z-30">
-                                  {visibleRowActions.map((act) => (
+                          {hasActionsColumn && (
+                            <td
+                              className={`${rowPadding} align-middle text-left relative whitespace-nowrap`}
+                              onClick={(e) => e.stopPropagation()}
+                            >
+                              <div className="inline-flex items-center justify-end gap-1">
+                                {inlineAct && (!inlineAct.hidden || !inlineAct.hidden(item)) && (
+                                  <button
+                                    type="button"
+                                    onClick={() => inlineAct.onClick(item)}
+                                    className={`inline-flex items-center gap-1 px-2.5 min-h-[34px] rounded-[var(--radius-control)] text-[13px] font-semibold border transition-colors cursor-pointer clinical-focus ${
+                                      inlineAct.variant === 'danger'
+                                        ? 'border-[var(--color-danger-ink)]/30 text-[var(--color-danger-ink)] hover:bg-[var(--color-danger-bg)]'
+                                        : 'border-[var(--color-control-border)] bg-[var(--color-surface)] text-[var(--color-primary-strong)] hover:bg-[var(--color-primary-soft)]'
+                                    }`}
+                                  >
+                                    {inlineAct.icon && <span className="shrink-0">{inlineAct.icon}</span>}
+                                    <span>{inlineAct.label}</span>
+                                  </button>
+                                )}
+
+                                {visibleRowActions.length > 0 && (
+                                  <div
+                                    ref={openMenuId === itemId ? desktopMenuRef : undefined}
+                                    className="inline-block relative"
+                                  >
                                     <button
-                                      key={act.key}
                                       type="button"
-                                      onClick={() => {
-                                        setOpenMenuId(null);
-                                        act.onClick(item);
-                                      }}
-                                      className={`w-full flex items-center gap-2.5 px-3.5 min-h-[44px] text-[14px] font-semibold text-right cursor-pointer transition-colors duration-150 ${
-                                        act.variant === 'danger'
-                                          ? 'text-[var(--color-danger-ink)] hover:bg-[var(--color-danger-bg)]'
-                                          : 'text-[var(--color-ink)] hover:bg-[var(--color-surface-subtle)]'
-                                      }`}
+                                      aria-label="المزيد من الإجراءات"
+                                      aria-expanded={openMenuId === itemId}
+                                      onClick={() =>
+                                        setOpenMenuId((prev) => (prev === itemId ? null : itemId))
+                                      }
+                                      className="min-w-[36px] min-h-[36px] rounded-[var(--radius-control)] inline-flex items-center justify-center text-[var(--color-muted)] hover:text-[var(--color-ink)] hover:bg-[var(--color-surface-subtle)] clinical-press clinical-focus cursor-pointer"
                                     >
-                                      {act.icon && <span className="shrink-0">{act.icon}</span>}
-                                      <span>{act.label}</span>
+                                      <MoreHorizontal className="w-5 h-5" strokeWidth={1.75} />
                                     </button>
-                                  ))}
-                                </div>
-                              )}
-                            </div>
+
+                                    {openMenuId === itemId && (
+                                      <div className="absolute left-0 top-full mt-1 w-48 clinical-dialog border border-[var(--color-line)] py-1 z-30">
+                                        {visibleRowActions.map((act) => (
+                                          <button
+                                            key={act.key}
+                                            type="button"
+                                            onClick={() => {
+                                              setOpenMenuId(null);
+                                              act.onClick(item);
+                                            }}
+                                            className={`w-full flex items-center gap-2.5 px-3.5 min-h-[44px] text-[14px] font-semibold text-right cursor-pointer transition-colors duration-150 ${
+                                              act.variant === 'danger'
+                                                ? 'text-[var(--color-danger-ink)] hover:bg-[var(--color-danger-bg)]'
+                                                : 'text-[var(--color-ink)] hover:bg-[var(--color-surface-subtle)]'
+                                            }`}
+                                          >
+                                            {act.icon && <span className="shrink-0">{act.icon}</span>}
+                                            <span>{act.label}</span>
+                                          </button>
+                                        ))}
+                                      </div>
+                                    )}
+                                  </div>
+                                )}
+                              </div>
+                            </td>
                           )}
-                        </td>
-                      )}
-                      </tr>
+                        </tr>
+                      </React.Fragment>
                     );
                   });
                 })()}
@@ -595,90 +861,115 @@ export function DataTable<T extends Record<string, any>>({
           <div className="md:hidden divide-y divide-[var(--color-line)] bg-[var(--color-surface)] border border-[var(--color-line)] rounded-[var(--radius-card)] overflow-hidden">
             {(() => {
               const seenMobileKeys = new Map<string, number>();
+              let lastMobileGroup: string | null = null;
               return paginatedData.map((item) => {
                 const rawId = String(keyExtractor(item) ?? '');
                 const count = seenMobileKeys.get(rawId) || 0;
                 seenMobileKeys.set(rawId, count + 1);
                 const itemId = count === 0 ? rawId : `${rawId}__dup_${count}`;
+                const inlineAct = primaryRowAction ? primaryRowAction(item) : null;
                 const visibleRowActions = rowActions
                   ? rowActions(item).filter((a) => !a.hidden || !a.hidden(item))
                   : [];
+                const rawGroup = groupByDate ? groupByDate(item) : null;
+                const groupLabel = rawGroup ? formatDateGroupLabel(rawGroup) : null;
+                const showGroupHeader = Boolean(groupLabel && groupLabel !== lastMobileGroup);
+                if (groupLabel) lastMobileGroup = groupLabel;
 
                 return (
-                  <div
-                    key={itemId}
-                    onClick={() => handleOpenPreview(item)}
-                    className="p-4 flex items-start justify-between gap-3 active:bg-[var(--color-surface-subtle)] cursor-pointer"
-                  >
-                  <div className="min-w-0 flex-1 space-y-1.5">
-                    {mobileColumns.primary && (
-                      <div className="text-[16px] font-semibold text-[var(--color-ink)]">
-                        {mobileColumns.primary.render
-                          ? mobileColumns.primary.render(item)
-                          : item[mobileColumns.primary.key]}
+                  <React.Fragment key={itemId}>
+                    {showGroupHeader && (
+                      <div className="px-4 py-1.5 bg-[var(--color-surface-subtle)]/75 text-[12px] font-bold text-[var(--color-muted)]">
+                        {groupLabel}
                       </div>
                     )}
-                    {mobileColumns.statusCol && (
-                      <div>
-                        {mobileColumns.statusCol.render
-                          ? mobileColumns.statusCol.render(item)
-                          : item[mobileColumns.statusCol.key]}
-                      </div>
-                    )}
-                  </div>
-
-                  <div className="flex items-center gap-1 shrink-0">
-                    {mobileColumns.secondary && (
-                      <div className="text-left text-[16px] font-semibold text-[var(--color-ink)]">
-                        {mobileColumns.secondary.render
-                          ? mobileColumns.secondary.render(item)
-                          : item[mobileColumns.secondary.key]}
-                      </div>
-                    )}
-
-                    {visibleRowActions.length > 0 && (
-                      <div
-                        ref={openMenuId === itemId ? mobileMenuRef : undefined}
-                        className="relative"
-                        onClick={(e) => e.stopPropagation()}
-                      >
-                        <button
-                          type="button"
-                          aria-label="إجراءات السجل"
-                          onClick={() =>
-                            setOpenMenuId((prev) => (prev === itemId ? null : itemId))
-                          }
-                          className="min-w-[44px] min-h-[44px] -ml-2 rounded-[var(--radius-control)] flex items-center justify-center text-[var(--color-ink)] hover:bg-[var(--color-surface-subtle)] clinical-focus cursor-pointer"
-                        >
-                          <MoreVertical className="w-5 h-5" strokeWidth={1.75} />
-                        </button>
-
-                        {openMenuId === itemId && (
-                          <div className="absolute left-0 top-full mt-1 w-48 clinical-dialog border border-[var(--color-line)] py-1 z-30">
-                            {visibleRowActions.map((act) => (
-                              <button
-                                key={act.key}
-                                type="button"
-                                onClick={() => {
-                                  setOpenMenuId(null);
-                                  act.onClick(item);
-                                }}
-                                className={`w-full flex items-center gap-2.5 px-3.5 min-h-[44px] text-[14px] font-semibold text-right cursor-pointer ${
-                                  act.variant === 'danger'
-                                    ? 'text-[var(--color-danger-ink)] hover:bg-[var(--color-danger-bg)]'
-                                    : 'text-[var(--color-ink)] hover:bg-[var(--color-surface-subtle)]'
-                                }`}
-                              >
-                                {act.icon && <span className="shrink-0">{act.icon}</span>}
-                                <span>{act.label}</span>
-                              </button>
-                            ))}
+                    <div
+                      onClick={() => handleOpenPreview(item)}
+                      className="p-4 flex items-start justify-between gap-3 active:bg-[var(--color-surface-subtle)] cursor-pointer"
+                    >
+                      <div className="min-w-0 flex-1 space-y-1.5">
+                        {mobileColumns.primary && (
+                          <div className="text-[15px] font-semibold text-[var(--color-ink)]">
+                            {mobileColumns.primary.render
+                              ? mobileColumns.primary.render(item)
+                              : item[mobileColumns.primary.key]}
+                          </div>
+                        )}
+                        {mobileColumns.statusCol && (
+                          <div>
+                            {mobileColumns.statusCol.render
+                              ? mobileColumns.statusCol.render(item)
+                              : item[mobileColumns.statusCol.key]}
                           </div>
                         )}
                       </div>
-                    )}
-                  </div>
-                  </div>
+
+                      <div className="flex items-center gap-1 shrink-0">
+                        {mobileColumns.secondary && (
+                          <div className="text-left text-[15px] font-semibold text-[var(--color-ink)]">
+                            {mobileColumns.secondary.render
+                              ? mobileColumns.secondary.render(item)
+                              : item[mobileColumns.secondary.key]}
+                          </div>
+                        )}
+
+                        {(visibleRowActions.length > 0 || inlineAct) && (
+                          <div
+                            ref={openMenuId === itemId ? mobileMenuRef : undefined}
+                            className="relative"
+                            onClick={(e) => e.stopPropagation()}
+                          >
+                            <button
+                              type="button"
+                              aria-label="المزيد من الإجراءات"
+                              onClick={() =>
+                                setOpenMenuId((prev) => (prev === itemId ? null : itemId))
+                              }
+                              className="min-w-[44px] min-h-[44px] -ml-2 rounded-[var(--radius-control)] flex items-center justify-center text-[var(--color-ink)] hover:bg-[var(--color-surface-subtle)] clinical-focus cursor-pointer"
+                            >
+                              <MoreHorizontal className="w-5 h-5" strokeWidth={1.75} />
+                            </button>
+
+                            {openMenuId === itemId && (
+                              <div className="absolute left-0 top-full mt-1 w-48 clinical-dialog border border-[var(--color-line)] py-1 z-30">
+                                {inlineAct && (!inlineAct.hidden || !inlineAct.hidden(item)) && (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setOpenMenuId(null);
+                                      inlineAct.onClick(item);
+                                    }}
+                                    className="w-full flex items-center gap-2.5 px-3.5 min-h-[44px] text-[14px] font-bold text-right text-[var(--color-primary-strong)] hover:bg-[var(--color-primary-soft)] cursor-pointer border-b border-[var(--color-line)]"
+                                  >
+                                    {inlineAct.icon && <span className="shrink-0">{inlineAct.icon}</span>}
+                                    <span>{inlineAct.label}</span>
+                                  </button>
+                                )}
+                                {visibleRowActions.map((act) => (
+                                  <button
+                                    key={act.key}
+                                    type="button"
+                                    onClick={() => {
+                                      setOpenMenuId(null);
+                                      act.onClick(item);
+                                    }}
+                                    className={`w-full flex items-center gap-2.5 px-3.5 min-h-[44px] text-[14px] font-semibold text-right cursor-pointer ${
+                                      act.variant === 'danger'
+                                        ? 'text-[var(--color-danger-ink)] hover:bg-[var(--color-danger-bg)]'
+                                        : 'text-[var(--color-ink)] hover:bg-[var(--color-surface-subtle)]'
+                                    }`}
+                                  >
+                                    {act.icon && <span className="shrink-0">{act.icon}</span>}
+                                    <span>{act.label}</span>
+                                  </button>
+                                ))}
+                              </div>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  </React.Fragment>
                 );
               });
             })()}

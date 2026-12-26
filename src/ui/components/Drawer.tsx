@@ -48,7 +48,7 @@ export const Drawer: React.FC<DrawerProps> = ({
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex justify-end bg-[var(--color-overlay)]" dir="rtl" lang="ar">
+    <div className="fixed inset-0 z-[var(--z-sheet)] flex justify-end bg-overlay w1-backdrop-in" dir="rtl" lang="ar">
       <div className="fixed inset-0" onClick={onClose} aria-hidden="true" />
 
       <aside
@@ -58,15 +58,15 @@ export const Drawer: React.FC<DrawerProps> = ({
         aria-modal="true"
         aria-labelledby={titleId}
         aria-describedby={subtitle ? descId : undefined}
-        className="relative z-10 w-full max-w-lg h-full bg-[var(--color-surface)] border-r border-[var(--color-line)] shadow-[var(--shadow-elevated)] flex flex-col outline-none"
+        className="relative z-10 w-full max-w-lg h-full bg-surface border-r border-line/70 shadow-[var(--shadow-level-4)] flex flex-col outline-none w1-drawer-in"
       >
-        <div className="flex items-start justify-between gap-3 px-6 py-4 border-b border-[var(--color-line)] bg-[var(--color-surface-subtle)] shrink-0">
+        <div className="flex items-start justify-between gap-3 px-6 py-4 border-b border-line bg-surface-subtle shrink-0">
           <div className="min-w-0">
             <h2 id={titleId} className="clinical-heading-3 truncate">
               {title}
             </h2>
             {subtitle && (
-              <p id={descId} className="text-[14px] text-[var(--color-muted)] mt-0.5 truncate">
+              <p id={descId} className="text-[14px] text-muted mt-0.5 truncate">
                 {subtitle}
               </p>
             )}
@@ -74,7 +74,7 @@ export const Drawer: React.FC<DrawerProps> = ({
           <button
             type="button"
             onClick={onClose}
-            className="min-w-[44px] min-h-[44px] px-2.5 rounded-[var(--radius-control)] text-[var(--color-muted)] hover:text-[var(--color-ink)] hover:bg-[var(--color-surface)] inline-flex items-center justify-center gap-1 text-[14px] font-semibold clinical-press clinical-focus cursor-pointer shrink-0"
+            className="min-w-[44px] min-h-[44px] px-2.5 rounded-[var(--radius-control)] text-muted hover:text-ink hover:bg-surface inline-flex items-center justify-center gap-1 text-[14px] font-semibold clinical-press clinical-focus cursor-pointer shrink-0"
             aria-label="رجوع"
           >
             <X className="w-5 h-5" strokeWidth={1.75} />
@@ -85,7 +85,7 @@ export const Drawer: React.FC<DrawerProps> = ({
         <div className="flex-1 overflow-y-auto p-6 space-y-5">{children}</div>
 
         {(footer || onOpenFullPage) && (
-          <div className="px-6 py-4 border-t border-[var(--color-line)] bg-[var(--color-surface-subtle)] flex flex-wrap items-center justify-between gap-3 shrink-0">
+          <div className="px-6 py-4 border-t border-line bg-surface-subtle flex flex-wrap items-center justify-between gap-3 shrink-0">
             <div className="flex-1 min-w-0 flex flex-wrap items-center gap-2">{footer}</div>
             {onOpenFullPage && (
               <Button

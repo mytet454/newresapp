@@ -18,8 +18,9 @@ import {
   UserRole,
 } from '../domain/types';
 import { services } from '../services';
+import { ASSISTANT_MODEL } from '../config/geminiModels';
 
-export const ASSISTANT_MODEL = 'gemini-4-hydrogen';
+export { ASSISTANT_MODEL };
 
 export const MERCHANT_SIDE_ROLES: UserRole[] = [
   'owner',

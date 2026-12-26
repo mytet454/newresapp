@@ -12,11 +12,13 @@ import {
   ScannedInvoiceDraft,
   ScannedInvoiceRawResult,
 } from '../domain/types';
+import { INVOICE_SCANNER_MODEL } from '../config/geminiModels';
+import { secureRandomId } from '../utils/random';
 
-export const INVOICE_SCANNER_MODEL = 'gemini-4-hydrogen';
+export { INVOICE_SCANNER_MODEL };
 
 function makeScanLineUid(): string {
-  return 'scan_' + Math.random().toString(36).slice(2, 9);
+  return secureRandomId('scan', '', 6);
 }
 
 function defaultExpiryDateYmd(): string {

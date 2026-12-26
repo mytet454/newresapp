@@ -4,7 +4,7 @@
  * - Consumes NavigationIntent (subTab: 'customers' | 'suppliers')
  * - Unified List Pattern with Drawer preview -> full Detail Page (Header + StatusBadge + KPIs + Tabs: كشف الحساب / الفواتير المرتبطة)
  * - Blur validation with 3-part errors (what + why + fix) & inputMode="tel"
- * - Error state with retry + RTL A4 Print Modal (#printable-section)
+ * - Error state with retry + RTL A4 Print Modal (StatementPrint + usePrint())
  */
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
@@ -35,10 +35,13 @@ import { AR_STRINGS } from '../strings/ar';
 import { exportToCsv } from '../utils/exportCsv';
 import { MoneyText, formatWesternInt } from '../utils/formatMoney';
 import { Button } from '../components/Button';
+import { CollapsibleOptions } from '../components/CollapsibleOptions';
 import { Column, DataTable, RowAction } from '../components/DataTable';
 import { Input } from '../components/Input';
 import { Modal } from '../components/Modal';
 import { MoneyInput } from '../components/MoneyInput';
+import { PageHeader } from '../components/PageHeader';
+import { InlineErrorCard } from '../components/PageStateCards';
 import { SegmentedControl } from '../components/SegmentedControl';
 import { Select } from '../components/Select';
 import { TableSkeleton } from '../components/Skeletons';
@@ -46,14 +49,20 @@ import { KpiTile } from '../components/StatCard';
 import { StatusBadge } from '../components/StatusBadge';
 import { Tabs } from '../components/Tabs';
 
+import { StatementPrint, usePrint } from '../print';
+
 export const Parties: React.FC = () => {
   const { user, office } = useAuth();
-  const { intent, consumeIntent } = useNavigationIntent();
+  const { print } = usePrint();
+  const { intent, consumeIntent, navigateWithIntent } = useNavigationIntent();
   const { showToast } = useToast();
   const { isSimple } = useUiMode();
 
   const [activeTab, setActiveTab] = useState<'customers' | 'suppliers'>('customers');
   const [parties, setParties] = useState<Party[]>([]);
+  const [partyAgeingMap, setPartyAgeingMap] = useState<
+    Record<string, { balance: number; oldestDays: number; lastActivityDate?: string }>
+  >({});
   const [loading, setLoading] = useState<boolean>(true);
   const [loadError, setLoadError] = useState<string | null>(null);
 
@@ -106,13 +115,40 @@ export const Parties: React.FC = () => {
     try {
       setLoading(true);
       setLoadError(null);
-      const [data, duesData] = await Promise.all([
+      const [data, duesData, invData] = await Promise.all([
         services.getParties(user, activeTab === 'customers' ? 'customer' : 'supplier'),
         activeTab === 'suppliers' && canManageSupplierDues
           ? services.getSupplierDues(user)
           : Promise.resolve([] as SupplierDue[]),
+        services
+          .getInvoices(user, { kind: activeTab === 'customers' ? 'sale' : 'purchase' })
+          .catch(() => [] as Invoice[]),
       ]);
+      const nowMs = Date.now();
+      const map: Record<string, { balance: number; oldestDays: number; lastActivityDate?: string }> =
+        {};
+      for (const p of data) {
+        map[p.id] = { balance: p.openingBalance || 0, oldestDays: 0 };
+      }
+      for (const inv of invData) {
+        if (!map[inv.partyId]) map[inv.partyId] = { balance: 0, oldestDays: 0 };
+        if (
+          inv.date &&
+          (!map[inv.partyId].lastActivityDate || inv.date > map[inv.partyId].lastActivityDate!)
+        ) {
+          map[inv.partyId].lastActivityDate = inv.date;
+        }
+        if (inv.status === 'void') continue;
+        const rem = Math.max(0, (inv.total || 0) - (inv.paid || 0));
+        if (rem <= 0) continue;
+        map[inv.partyId].balance += rem;
+        const days = Math.max(0, Math.floor((nowMs - new Date(inv.date).getTime()) / 86400000));
+        if (days > map[inv.partyId].oldestDays) {
+          map[inv.partyId].oldestDays = days;
+        }
+      }
       setParties(data);
+      setPartyAgeingMap(map);
       setSupplierDues(duesData);
       if (activeTab === 'suppliers' && data.length > 0 && !duePartyId) {
         setDuePartyId(data[0].id);
@@ -327,34 +363,94 @@ export const Parties: React.FC = () => {
       key: 'name',
       header: AR_STRINGS.parties.name,
       sortable: true,
+      alwaysVisible: true,
       mobilePriority: 1,
       searchValue: (item) => `${item.name} ${item.city} ${item.phone}`,
       render: (item) => (
         <div>
           <span className="font-semibold text-[var(--color-ink)] block">{item.name}</span>
-          <span className="text-[14px] text-[var(--color-muted)]">{item.city}</span>
+          <span className="text-[13px] text-[var(--color-muted)]">{item.city}</span>
         </div>
       ),
     },
     {
       key: 'phone',
       header: AR_STRINGS.parties.phone,
-      mobilePriority: 2,
+      alwaysVisible: true,
+      mobilePriority: 'hide',
       render: (item) => (
-        <span className="num-tabular text-[var(--color-ink)] inline-block">{item.phone}</span>
+        <span className="num-tabular text-[var(--color-ink)] inline-block dir-ltr" dir="ltr">
+          {item.phone}
+        </span>
       ),
+    },
+    {
+      key: 'balance',
+      header: 'الرصيد',
+      align: 'left',
+      alwaysVisible: true,
+      mobilePriority: 2,
+      render: (item) => {
+        const info = partyAgeingMap[item.id];
+        const bal = info?.balance ?? item.openingBalance ?? 0;
+        const days = info?.oldestDays ?? 0;
+        return (
+          <div className="flex flex-col items-end gap-1">
+            <MoneyText
+              amount={bal}
+              size="md"
+              tone={bal > 0 ? (activeTab === 'customers' ? 'primary' : 'warning') : 'muted'}
+            />
+            {bal <= 0 ? (
+              <StatusBadge variant="success" size="sm">
+                مسدد
+              </StatusBadge>
+            ) : days > 60 ? (
+              <StatusBadge variant="danger" size="sm">
+                متأخر +{days}ي
+              </StatusBadge>
+            ) : days > 30 ? (
+              <StatusBadge variant="warning" size="sm">
+                {days} يوماً
+              </StatusBadge>
+            ) : (
+              <StatusBadge variant="teal" size="sm">
+                {days > 0 ? `${days} يوماً` : 'رصيد جاري'}
+              </StatusBadge>
+            )}
+          </div>
+        );
+      },
+    },
+    {
+      key: 'lastActivity',
+      header: 'آخر نشاط',
+      mobilePriority: 'hide',
+      searchValue: (item) => partyAgeingMap[item.id]?.lastActivityDate?.slice(0, 10) || '',
+      render: (item) => {
+        const dt = partyAgeingMap[item.id]?.lastActivityDate;
+        return dt ? (
+          <span className="text-[14px] text-[var(--color-muted)] num-tabular whitespace-nowrap">
+            {new Date(dt).toLocaleDateString('ar-IQ')}
+          </span>
+        ) : (
+          <span className="text-[13px] text-[var(--color-muted)]">لا يوجد نشاط</span>
+        );
+      },
     },
     {
       key: 'openingBalance',
       header: AR_STRINGS.parties.openingBalance,
       align: 'left',
       mobilePriority: 'hide',
-      render: (item) => <MoneyText amount={item.openingBalance} size="sm" />,
+      defaultHidden: true,
+      render: (item) => <MoneyText amount={item.openingBalance} size="sm" tone="muted" />,
     },
     {
       key: 'status',
       header: 'الربط',
-      mobilePriority: 'status',
+      mobilePriority: 'hide',
+      defaultHidden: true,
       render: (item) =>
         item.linkedUserId ? (
           <StatusBadge variant="teal" size="sm">
@@ -368,13 +464,37 @@ export const Parties: React.FC = () => {
     },
   ];
 
+  const getPrimaryRowAction = (item: Party): RowAction<Party> => ({
+    key: 'statement',
+    label: 'كشف الحساب',
+    icon: <FileSpreadsheet className="w-4 h-4" strokeWidth={1.75} />,
+    onClick: () => handleOpenDetail(item),
+  });
+
   const getRowActions = (item: Party): RowAction<Party>[] => [
-    {
-      key: 'statement',
-      label: AR_STRINGS.parties.statement,
-      icon: <FileSpreadsheet className="w-4 h-4" strokeWidth={1.75} />,
-      onClick: () => handleOpenDetail(item),
-    },
+    ...(isReadOnly
+      ? []
+      : [
+          {
+            key: 'voucher',
+            label: item.kind === 'customer' ? 'سند قبض' : 'سند دفع',
+            icon: <Banknote className="w-4 h-4" strokeWidth={1.75} />,
+            onClick: () =>
+              navigateWithIntent('expenses', {
+                subTab: 'payments',
+                action: item.kind === 'customer' ? 'new_receipt' : 'new_payout',
+              }),
+          },
+          {
+            key: 'new_inv',
+            label: 'فاتورة جديدة',
+            icon: <Plus className="w-4 h-4" strokeWidth={1.75} />,
+            onClick: () =>
+              navigateWithIntent('invoices', {
+                action: item.kind === 'customer' ? 'new_sale' : 'new_purchase',
+              }),
+          },
+        ]),
   ];
 
   // ==========================================
@@ -383,94 +503,96 @@ export const Parties: React.FC = () => {
   if (detailParty) {
     return (
       <div className="space-y-6" dir="rtl">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-[var(--color-line)]">
-          <div className="flex items-start gap-3">
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={() => {
+        <PageHeader
+          title={detailParty.name}
+          summary={`${detailParty.kind === 'customer' ? 'عميل / مستشفى' : 'مورد / شركة'} · ${detailParty.city} · ${detailParty.phone}`}
+          breadcrumbs={[
+            {
+              label: AR_STRINGS.parties.title,
+              onClick: () => {
                 setDetailParty(null);
                 setStatementData(null);
                 setPartyInvoices([]);
-              }}
-              leftIcon={<ArrowRight className="w-5 h-5" strokeWidth={1.75} />}
-            >
-              رجوع
-            </Button>
-            <div>
-              <div className="flex flex-wrap items-center gap-2.5">
-                <h1 className="clinical-heading-1">{detailParty.name}</h1>
-                {detailParty.linkedUserId ? (
-                  <StatusBadge variant="teal" size="sm">
-                    حساب مرتبط
-                  </StatusBadge>
-                ) : (
-                  <StatusBadge variant="neutral" size="sm">
-                    سجل محلي
-                  </StatusBadge>
-                )}
-              </div>
-              <p className="text-[14px] text-[var(--color-muted)] mt-1">
-                {detailParty.kind === 'customer' ? 'عميل / مستشفى' : 'مورد / شركة'} ·{' '}
-                {detailParty.city} · <span className="num-tabular">{detailParty.phone}</span>
-              </p>
-            </div>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2">
-            <Button
-              variant="secondary"
-              size="sm"
-              onClick={handleExportStatementCsv}
-              disabled={!statementData}
-              leftIcon={<Download className="w-4 h-4" strokeWidth={1.75} />}
-            >
-              تصدير CSV
-            </Button>
-            <Button
-              variant="primary"
-              size="sm"
-              onClick={() => setIsPrintModalOpen(true)}
-              disabled={!statementData}
-              leftIcon={<Printer className="w-5 h-5" strokeWidth={1.75} />}
-            >
-              طباعة كشف الحساب
-            </Button>
-          </div>
-        </div>
+              },
+            },
+            { label: detailParty.name },
+          ]}
+          secondaryActions={
+            <>
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => {
+                  setDetailParty(null);
+                  setStatementData(null);
+                  setPartyInvoices([]);
+                }}
+                leftIcon={<ArrowRight className="w-4 h-4" strokeWidth={1.75} />}
+              >
+                رجوع
+              </Button>
+              {!isReadOnly && (
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  onClick={() =>
+                    navigateWithIntent('expenses', {
+                      subTab: 'payments',
+                      action: detailParty.kind === 'customer' ? 'new_receipt' : 'new_payout',
+                    })
+                  }
+                  leftIcon={<Banknote className="w-4 h-4" strokeWidth={1.75} />}
+                >
+                  {detailParty.kind === 'customer' ? 'سند قبض' : 'سند دفع'}
+                </Button>
+              )}
+            </>
+          }
+          overflowActions={[
+            {
+              key: 'export_csv',
+              label: 'تصدير CSV',
+              icon: <Download className="w-4 h-4" strokeWidth={1.75} />,
+              onClick: handleExportStatementCsv,
+            },
+            {
+              key: 'print',
+              label: 'طباعة كشف الحساب',
+              icon: <Printer className="w-4 h-4" strokeWidth={1.75} />,
+              onClick: () => setIsPrintModalOpen(true),
+            },
+          ]}
+          primaryAction={
+            !isReadOnly ? (
+              <Button
+                variant="primary"
+                size="sm"
+                onClick={() =>
+                  navigateWithIntent('invoices', {
+                    action: detailParty.kind === 'customer' ? 'new_sale' : 'new_purchase',
+                  })
+                }
+                leftIcon={<Plus className="w-4 h-4" strokeWidth={1.75} />}
+              >
+                فاتورة جديدة
+              </Button>
+            ) : undefined
+          }
+        />
 
         {detailError ? (
-          <div
-            role="alert"
-            className="clinical-card p-6 border border-[var(--color-danger-border)] bg-[var(--color-danger-bg)]/40 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4"
-          >
-            <div className="flex items-start gap-3">
-              <AlertTriangle
-                className="w-6 h-6 text-[var(--color-danger-ink)] shrink-0"
-                strokeWidth={1.75}
-              />
-              <div>
-                <h2 className="text-[16px] font-semibold text-[var(--color-danger-ink)]">
-                  تعذر تحميل بيانات الجهة
-                </h2>
-                <p className="text-[14px] text-[var(--color-ink)] mt-0.5">{detailError}</p>
-              </div>
-            </div>
-            <Button
-              variant="secondary"
-              onClick={() => handleOpenDetail(detailParty)}
-              leftIcon={<RefreshCw className="w-4 h-4" strokeWidth={1.75} />}
-            >
-              إعادة المحاولة
-            </Button>
-          </div>
+          <InlineErrorCard
+            title="تعذر تحميل بيانات الجهة"
+            message={detailError}
+            onRetry={() => handleOpenDetail(detailParty)}
+          />
         ) : loadingDetail || !statementData ? (
           <TableSkeleton rows={5} />
         ) : (
           <>
             <div
               data-testid="party-summary-banner"
-              className="p-4 rounded-[var(--radius-card)] bg-[var(--color-primary-soft)]/60 border border-[var(--color-primary)]/30 text-[16px] font-semibold text-[var(--color-primary-strong)] num-tabular"
+              className="clinical-card p-4 sm:p-5 bg-primary-soft/55 border border-primary/25 text-[16px] font-semibold text-primary-strong num-tabular"
             >
               {buildCustomerSummarySentence({
                 kind: detailParty.kind,
@@ -672,117 +794,57 @@ export const Parties: React.FC = () => {
           title="معاينة طباعة كشف الحساب (RTL)"
           maxWidth="xl"
         >
-          {statementData && (
-            <div className="space-y-4">
-              <div className="flex items-center justify-between p-3 bg-[var(--color-primary-soft)] border border-[var(--color-primary)] rounded-[var(--radius-control)] text-[14px] text-[var(--color-primary-strong)]">
-                <span>كشف حساب رسمي منسق للطباعة باللغة العربية A4.</span>
-                <Button
-                  variant="primary"
-                  size="sm"
-                  onClick={() => window.print()}
-                  leftIcon={<Printer className="w-5 h-5" strokeWidth={1.75} />}
-                >
-                  طباعة الآن
-                </Button>
-              </div>
-
-              <div
-                id="printable-section"
-                className="p-8 bg-white border border-[var(--color-line)] rounded-[var(--radius-control)] text-[var(--color-ink)] space-y-6"
-                dir="rtl"
-                lang="ar"
-              >
-                <div className="flex items-center justify-between border-b-2 border-[var(--color-ink)] pb-4">
-                  <div>
-                    <h1 className="text-[20px] font-bold">{office?.name || 'مكتب المستلزمات الطبية'}</h1>
-                    <p className="text-[14px] text-[var(--color-muted)] mt-1">
-                      {office?.city || 'بغداد'} | هاتف:{' '}
-                      <span className="num-tabular">{office?.phone || '07701234567'}</span>
-                    </p>
-                  </div>
-                  <div className="text-left text-[14px]">
-                    <div className="font-bold">كشف حساب تفصيلي</div>
-                    <div className="font-semibold text-[var(--color-primary-strong)]">
-                      {detailParty.name}
-                    </div>
-                    <div className="text-[var(--color-muted)] num-tabular">
-                      التاريخ: {new Date().toLocaleDateString('ar-IQ')}
-                    </div>
-                  </div>
+          {statementData && (() => {
+            const printDoc = (
+              <StatementPrint
+                office={office}
+                title="كشف حساب تفصيلي"
+                partyName={detailParty.name}
+                partyKindLabel={detailParty.kind === 'customer' ? 'عميل' : 'مورد'}
+                partyPhone={detailParty.phone}
+                debitLabel={isSimple ? 'المطلوب (د.ع)' : 'مدين (د.ع)'}
+                creditLabel={isSimple ? 'المدفوع (د.ع)' : 'دائن (د.ع)'}
+                balanceLabel="الرصيد (د.ع)"
+                transactions={statementData.transactions}
+                finalBalance={statementData.balance}
+                finalBalanceLabel="الرصيد النهائي المتبقي:"
+                preparedByName={user?.name}
+              />
+            );
+            const triggerPrint = () => {
+              void print(printDoc, { title: `كشف حساب - ${detailParty.name}` });
+            };
+            return (
+              <div className="space-y-4">
+                <div className="flex items-center justify-between p-3 bg-[var(--color-primary-soft)] border border-[var(--color-primary)] rounded-[var(--radius-control)] text-[14px] text-[var(--color-primary-strong)]">
+                  <span>كشف حساب رسمي منسق للطباعة باللغة العربية A4.</span>
+                  <Button
+                    variant="primary"
+                    size="sm"
+                    onClick={triggerPrint}
+                    leftIcon={<Printer className="w-5 h-5" strokeWidth={1.75} />}
+                  >
+                    طباعة الآن
+                  </Button>
                 </div>
 
-                <table className="w-full text-right text-[14px] border border-[var(--color-line)]">
-                  <thead className="bg-[var(--color-surface-subtle)] border-b border-[var(--color-line)] font-bold">
-                    <tr>
-                      <th scope="col" className="p-2.5 border-l border-[var(--color-line)]">
-                        التاريخ
-                      </th>
-                      <th scope="col" className="p-2.5 border-l border-[var(--color-line)]">
-                        البيان
-                      </th>
-                      <th scope="col" className="p-2.5 border-l border-[var(--color-line)]">
-                        المرجع
-                      </th>
-                      <th scope="col" className="p-2.5 border-l border-[var(--color-line)] text-left">
-                        {isSimple ? 'المطلوب (د.ع)' : 'مدين (د.ع)'}
-                      </th>
-                      <th scope="col" className="p-2.5 border-l border-[var(--color-line)] text-left">
-                        {isSimple ? 'المدفوع (د.ع)' : 'دائن (د.ع)'}
-                      </th>
-                      <th scope="col" className="p-2.5 text-left">
-                        الرصيد (د.ع)
-                      </th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-[var(--color-line)]">
-                    {statementData.transactions.map((tx: any) => (
-                      <tr key={tx.id}>
-                        <td className="p-2.5 border-l border-[var(--color-line)] num-tabular">
-                          {new Date(tx.date).toLocaleDateString('ar-IQ')}
-                        </td>
-                        <td className="p-2.5 border-l border-[var(--color-line)]">{tx.description}</td>
-                        <td className="p-2.5 border-l border-[var(--color-line)] num-tabular">
-                          {tx.ref}
-                        </td>
-                        <td className="p-2.5 border-l border-[var(--color-line)] text-left num-tabular">
-                          {tx.debit > 0 ? formatWesternInt(tx.debit) : '—'}
-                        </td>
-                        <td className="p-2.5 border-l border-[var(--color-line)] text-left num-tabular">
-                          {tx.credit > 0 ? formatWesternInt(tx.credit) : '—'}
-                        </td>
-                        <td className="p-2.5 text-left font-bold num-tabular">
-                          {formatWesternInt(tx.runningBalance)}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                  <tfoot className="bg-[var(--color-surface-subtle)] border-t-2 border-[var(--color-ink)] font-bold">
-                    <tr>
-                      <td colSpan={5} className="p-2.5 border-l border-[var(--color-line)]">
-                        الرصيد النهائي المتبقي:
-                      </td>
-                      <td className="p-2.5 text-left num-tabular">
-                        {formatWesternInt(statementData.balance)} د.ع
-                      </td>
-                    </tr>
-                  </tfoot>
-                </table>
-              </div>
+                {printDoc}
 
-              <div className="flex justify-end gap-3 pt-2">
-                <Button variant="secondary" onClick={() => setIsPrintModalOpen(false)}>
-                  رجوع
-                </Button>
-                <Button
-                  variant="primary"
-                  onClick={() => window.print()}
-                  leftIcon={<Printer className="w-5 h-5" strokeWidth={1.75} />}
-                >
-                  طباعة كشف الحساب
-                </Button>
+                <div className="flex justify-end gap-3 pt-2">
+                  <Button variant="secondary" onClick={() => setIsPrintModalOpen(false)}>
+                    رجوع
+                  </Button>
+                  <Button
+                    variant="primary"
+                    onClick={triggerPrint}
+                    leftIcon={<Printer className="w-5 h-5" strokeWidth={1.75} />}
+                  >
+                    طباعة كشف الحساب
+                  </Button>
+                </div>
               </div>
-            </div>
-          )}
+            );
+          })()}
         </Modal>
       </div>
     );
@@ -793,31 +855,28 @@ export const Parties: React.FC = () => {
   // ==========================================
   return (
     <div className="space-y-6" dir="rtl">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-[var(--color-line)]">
-        <div>
-          <h1 className="clinical-heading-1">{AR_STRINGS.parties.title}</h1>
-          <p className="text-[14px] text-[var(--color-muted)] mt-1 clinical-prose">
-            {AR_STRINGS.parties.subtitle}
-          </p>
-        </div>
-
-        {user?.role !== 'cashier' && !isReadOnly && (
-          <Button
-            variant="primary"
-            onClick={() => {
-              setFormError(null);
-              setNameError(undefined);
-              setPhoneError(undefined);
-              setIsAddModalOpen(true);
-            }}
-            leftIcon={<Plus className="w-5 h-5" strokeWidth={1.75} />}
-          >
-            {activeTab === 'customers'
-              ? AR_STRINGS.parties.addCustomer
-              : AR_STRINGS.parties.addSupplier}
-          </Button>
-        )}
-      </div>
+      <PageHeader
+        title={AR_STRINGS.parties.title}
+        summary={AR_STRINGS.parties.subtitle}
+        primaryAction={
+          user?.role !== 'cashier' && !isReadOnly ? (
+            <Button
+              variant="primary"
+              onClick={() => {
+                setFormError(null);
+                setNameError(undefined);
+                setPhoneError(undefined);
+                setIsAddModalOpen(true);
+              }}
+              leftIcon={<Plus className="w-5 h-5" strokeWidth={1.75} />}
+            >
+              {activeTab === 'customers'
+                ? AR_STRINGS.parties.addCustomer
+                : AR_STRINGS.parties.addSupplier}
+            </Button>
+          ) : undefined
+        }
+      />
 
       <Tabs
         tabs={[
@@ -837,221 +896,202 @@ export const Parties: React.FC = () => {
       />
 
       {loadError ? (
-        <div
-          role="alert"
-          className="clinical-card p-6 border border-[var(--color-danger-border)] bg-[var(--color-danger-bg)]/40 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4"
-        >
-          <div className="flex items-start gap-3">
-            <AlertTriangle
-              className="w-6 h-6 text-[var(--color-danger-ink)] shrink-0"
-              strokeWidth={1.75}
-            />
-            <div>
-              <h2 className="text-[16px] font-semibold text-[var(--color-danger-ink)]">
-                تعذر تحميل السجل
-              </h2>
-              <p className="text-[14px] text-[var(--color-ink)] mt-0.5">{loadError}</p>
-            </div>
-          </div>
-          <Button
-            variant="secondary"
-            onClick={loadParties}
-            leftIcon={<RefreshCw className="w-4 h-4" strokeWidth={1.75} />}
-          >
-            إعادة المحاولة
-          </Button>
-        </div>
+        <InlineErrorCard
+          title="تعذر تحميل السجل"
+          message={loadError}
+          onRetry={loadParties}
+        />
       ) : loading ? (
         <TableSkeleton rows={6} />
       ) : (
         <div className="space-y-6">
           {activeTab === 'suppliers' && canManageSupplierDues && (
-            <section className="space-y-4">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                <div>
-                  <h2 className="clinical-heading-2 flex items-center gap-2">
-                    <CalendarClock
-                      className="w-5 h-5 text-[var(--color-primary-strong)]"
-                      strokeWidth={1.75}
-                    />
-                    <span>{AR_STRINGS.supplierDues.sectionTitle}</span>
-                  </h2>
-                  <p className="text-[14px] text-[var(--color-muted)] mt-0.5">
+            <CollapsibleOptions
+              title={AR_STRINGS.supplierDues.sectionTitle}
+              summary={`${supplierDues.filter((d) => d.status === 'overdue').length} متأخرة · ${
+                supplierDues.filter((d) => d.status === 'due_soon').length
+              } قريبة`}
+              badgeCount={supplierDues.filter((d) => d.status === 'overdue').length}
+              defaultOpen={supplierDues.some((d) => d.status === 'overdue')}
+            >
+              <div className="space-y-4">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <p className="text-[14px] text-[var(--color-muted)]">
                     متابعة ديون الموردين وتواريخ الاستحقاق مع تسديد نقدي أو تحويل مصرفي وتنبيهات تلقائية.
                   </p>
+
+                  {!isReadOnly && (
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      onClick={() => {
+                        setDueFormError(null);
+                        setDuePartyId(parties[0]?.id || '');
+                        setDueDateInput(getTodayYmd());
+                        setIsAddDueModalOpen(true);
+                      }}
+                      leftIcon={<Plus className="w-4 h-4" strokeWidth={1.75} />}
+                    >
+                      {AR_STRINGS.supplierDues.addDue}
+                    </Button>
+                  )}
                 </div>
 
-                {!isReadOnly && (
-                  <Button
-                    variant="secondary"
-                    size="sm"
-                    onClick={() => {
-                      setDueFormError(null);
-                      setDuePartyId(parties[0]?.id || '');
-                      setDueDateInput(getTodayYmd());
-                      setIsAddDueModalOpen(true);
-                    }}
-                    leftIcon={<Plus className="w-4 h-4" strokeWidth={1.75} />}
-                  >
-                    {AR_STRINGS.supplierDues.addDue}
-                  </Button>
-                )}
-              </div>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                  <KpiTile
+                    title="استحقاقات متأخرة"
+                    value={
+                      <span className="num-tabular">
+                        {supplierDues.filter((d) => d.status === 'overdue').length}
+                      </span>
+                    }
+                    variant={supplierDues.some((d) => d.status === 'overdue') ? 'rose' : 'slate'}
+                  />
+                  <KpiTile
+                    title="مستحقة خلال 7 أيام"
+                    value={
+                      <span className="num-tabular">
+                        {supplierDues.filter((d) => d.status === 'due_soon').length}
+                      </span>
+                    }
+                    variant={supplierDues.some((d) => d.status === 'due_soon') ? 'amber' : 'slate'}
+                  />
+                  <KpiTile
+                    title="إجمالي المتبقي للموردين"
+                    value={
+                      <MoneyText
+                        amount={supplierDues.reduce(
+                          (sum, d) => sum + Math.max(0, d.totalAmount - d.paidAmount),
+                          0
+                        )}
+                        size="xl"
+                        tone="primary"
+                      />
+                    }
+                    variant="teal"
+                  />
+                </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                <KpiTile
-                  title="استحقاقات متأخرة"
-                  value={
-                    <span className="num-tabular">
-                      {supplierDues.filter((d) => d.status === 'overdue').length}
-                    </span>
-                  }
-                  variant={supplierDues.some((d) => d.status === 'overdue') ? 'rose' : 'slate'}
-                />
-                <KpiTile
-                  title="مستحقة خلال 7 أيام"
-                  value={
-                    <span className="num-tabular">
-                      {supplierDues.filter((d) => d.status === 'due_soon').length}
-                    </span>
-                  }
-                  variant={supplierDues.some((d) => d.status === 'due_soon') ? 'amber' : 'slate'}
-                />
-                <KpiTile
-                  title="إجمالي المتبقي للموردين"
-                  value={
-                    <MoneyText
-                      amount={supplierDues.reduce(
-                        (sum, d) => sum + Math.max(0, d.totalAmount - d.paidAmount),
-                        0
-                      )}
-                      size="xl"
-                      tone="primary"
-                    />
-                  }
-                  variant="teal"
-                />
-              </div>
-
-              <div className="bg-[var(--color-surface)] border border-[var(--color-line)] rounded-[var(--radius-card)] overflow-hidden">
-                <div className="overflow-x-auto">
-                  <table className="w-full text-right text-[14px]">
-                    <thead className="bg-[var(--color-surface-subtle)] border-b border-[var(--color-line)] text-[var(--color-muted)]">
-                      <tr>
-                        <th scope="col" className="px-4 py-3 font-semibold">
-                          المورد / البيان
-                        </th>
-                        <th scope="col" className="px-4 py-3 font-semibold">
-                          تاريخ الاستحقاق
-                        </th>
-                        <th scope="col" className="px-4 py-3 font-semibold text-left">
-                          الإجمالي
-                        </th>
-                        <th scope="col" className="px-4 py-3 font-semibold text-left">
-                          المسدد
-                        </th>
-                        <th scope="col" className="px-4 py-3 font-semibold text-left">
-                          المتبقي
-                        </th>
-                        <th scope="col" className="px-4 py-3 font-semibold">
-                          الحالة
-                        </th>
-                        <th scope="col" className="px-4 py-3 font-semibold text-left">
-                          الإجراء
-                        </th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-[var(--color-line)]">
-                      {supplierDues.length === 0 ? (
+                <div className="bg-[var(--color-surface)] border border-[var(--color-line)] rounded-[var(--radius-card)] overflow-hidden">
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-right text-[14px]">
+                      <thead className="bg-[var(--color-surface-subtle)] border-b border-[var(--color-line)] text-[var(--color-muted)]">
                         <tr>
-                          <td
-                            colSpan={7}
-                            className="px-4 py-6 text-center text-[var(--color-muted)]"
-                          >
-                            لا توجد مواعيد استحقاق مسجلة للموردين حالياً.
-                          </td>
+                          <th scope="col" className="px-4 py-3 font-semibold">
+                            المورد / البيان
+                          </th>
+                          <th scope="col" className="px-4 py-3 font-semibold">
+                            تاريخ الاستحقاق
+                          </th>
+                          <th scope="col" className="px-4 py-3 font-semibold text-left">
+                            الإجمالي
+                          </th>
+                          <th scope="col" className="px-4 py-3 font-semibold text-left">
+                            المسدد
+                          </th>
+                          <th scope="col" className="px-4 py-3 font-semibold text-left">
+                            المتبقي
+                          </th>
+                          <th scope="col" className="px-4 py-3 font-semibold">
+                            الحالة
+                          </th>
+                          <th scope="col" className="px-4 py-3 font-semibold text-left">
+                            الإجراء
+                          </th>
                         </tr>
-                      ) : (
-                        supplierDues.map((due) => {
-                          const rem = Math.max(0, due.totalAmount - due.paidAmount);
-                          const diffDays = computeDaysUntilDue(due.dueDate, getTodayYmd());
-                          return (
-                            <tr key={due.id} className="hover:bg-[var(--color-canvas)]/50">
-                              <td className="px-4 py-3">
-                                <span className="font-semibold text-[var(--color-ink)] block">
-                                  {due.partyName || due.partyId}
-                                </span>
-                                <span className="text-[13px] text-[var(--color-muted)] block">
-                                  {due.description}
-                                  {due.invoiceNumber ? ` · ${due.invoiceNumber}` : ''}
-                                </span>
-                              </td>
-                              <td className="px-4 py-3 num-tabular font-medium text-[var(--color-ink)]">
-                                {due.dueDate.slice(0, 10)}
-                              </td>
-                              <td className="px-4 py-3 text-left">
-                                <MoneyText amount={due.totalAmount} size="sm" />
-                              </td>
-                              <td className="px-4 py-3 text-left">
-                                <MoneyText amount={due.paidAmount} size="sm" tone="success" />
-                              </td>
-                              <td className="px-4 py-3 text-left">
-                                <MoneyText
-                                  amount={rem}
-                                  size="sm"
-                                  tone={rem > 0 ? 'warning' : 'muted'}
-                                />
-                              </td>
-                              <td className="px-4 py-3">
-                                {due.status === 'paid' ? (
-                                  <StatusBadge variant="success" size="sm">
-                                    {AR_STRINGS.supplierDues.paid}
-                                  </StatusBadge>
-                                ) : due.status === 'overdue' ? (
-                                  <StatusBadge variant="danger" size="sm">
-                                    {`${AR_STRINGS.supplierDues.overdue} (${Math.abs(diffDays)} يوم)`}
-                                  </StatusBadge>
-                                ) : due.status === 'due_soon' ? (
-                                  <StatusBadge variant="warning" size="sm">
-                                    {diffDays === 0
-                                      ? 'يستحق اليوم'
-                                      : `${AR_STRINGS.supplierDues.dueSoon} (${diffDays} يوم)`}
-                                  </StatusBadge>
-                                ) : (
-                                  <StatusBadge variant="teal" size="sm">
-                                    {AR_STRINGS.supplierDues.upcoming}
-                                  </StatusBadge>
-                                )}
-                              </td>
-                              <td className="px-4 py-3 text-left">
-                                {rem > 0 && !isReadOnly ? (
-                                  <Button
-                                    variant="secondary"
+                      </thead>
+                      <tbody className="divide-y divide-[var(--color-line)]">
+                        {supplierDues.length === 0 ? (
+                          <tr>
+                            <td
+                              colSpan={7}
+                              className="px-4 py-6 text-center text-[var(--color-muted)]"
+                            >
+                              لا توجد مواعيد استحقاق مسجلة للموردين حالياً.
+                            </td>
+                          </tr>
+                        ) : (
+                          supplierDues.map((due) => {
+                            const rem = Math.max(0, due.totalAmount - due.paidAmount);
+                            const diffDays = computeDaysUntilDue(due.dueDate, getTodayYmd());
+                            return (
+                              <tr key={due.id} className="hover:bg-[var(--color-canvas)]/50">
+                                <td className="px-4 py-3">
+                                  <span className="font-semibold text-[var(--color-ink)] block">
+                                    {due.partyName || due.partyId}
+                                  </span>
+                                  <span className="text-[13px] text-[var(--color-muted)] block">
+                                    {due.description}
+                                    {due.invoiceNumber ? ` · ${due.invoiceNumber}` : ''}
+                                  </span>
+                                </td>
+                                <td className="px-4 py-3 num-tabular font-medium text-[var(--color-ink)]">
+                                  {due.dueDate.slice(0, 10)}
+                                </td>
+                                <td className="px-4 py-3 text-left">
+                                  <MoneyText amount={due.totalAmount} size="sm" />
+                                </td>
+                                <td className="px-4 py-3 text-left">
+                                  <MoneyText amount={due.paidAmount} size="sm" tone="success" />
+                                </td>
+                                <td className="px-4 py-3 text-left">
+                                  <MoneyText
+                                    amount={rem}
                                     size="sm"
-                                    onClick={() => openPayDueModal(due)}
-                                    leftIcon={<Banknote className="w-4 h-4" strokeWidth={1.75} />}
-                                  >
-                                    {AR_STRINGS.supplierDues.payDue}
-                                  </Button>
-                                ) : rem === 0 ? (
-                                  <span className="text-[13px] text-[var(--color-muted)]">
-                                    مكتمل
-                                  </span>
-                                ) : (
-                                  <span className="text-[13px] text-[var(--color-muted)]">
-                                    قراءة فقط
-                                  </span>
-                                )}
-                              </td>
-                            </tr>
-                          );
-                        })
-                      )}
-                    </tbody>
-                  </table>
+                                    tone={rem > 0 ? 'warning' : 'muted'}
+                                  />
+                                </td>
+                                <td className="px-4 py-3">
+                                  {due.status === 'paid' ? (
+                                    <StatusBadge variant="success" size="sm">
+                                      {AR_STRINGS.supplierDues.paid}
+                                    </StatusBadge>
+                                  ) : due.status === 'overdue' ? (
+                                    <StatusBadge variant="danger" size="sm">
+                                      {`${AR_STRINGS.supplierDues.overdue} (${Math.abs(diffDays)} يوم)`}
+                                    </StatusBadge>
+                                  ) : due.status === 'due_soon' ? (
+                                    <StatusBadge variant="warning" size="sm">
+                                      {diffDays === 0
+                                        ? 'يستحق اليوم'
+                                        : `${AR_STRINGS.supplierDues.dueSoon} (${diffDays} يوم)`}
+                                    </StatusBadge>
+                                  ) : (
+                                    <StatusBadge variant="teal" size="sm">
+                                      {AR_STRINGS.supplierDues.upcoming}
+                                    </StatusBadge>
+                                  )}
+                                </td>
+                                <td className="px-4 py-3 text-left">
+                                  {rem > 0 && !isReadOnly ? (
+                                    <Button
+                                      variant="secondary"
+                                      size="sm"
+                                      onClick={() => openPayDueModal(due)}
+                                      leftIcon={<Banknote className="w-4 h-4" strokeWidth={1.75} />}
+                                    >
+                                      {AR_STRINGS.supplierDues.payDue}
+                                    </Button>
+                                  ) : rem === 0 ? (
+                                    <span className="text-[13px] text-[var(--color-muted)]">
+                                      مكتمل
+                                    </span>
+                                  ) : (
+                                    <span className="text-[13px] text-[var(--color-muted)]">
+                                      قراءة فقط
+                                    </span>
+                                  )}
+                                </td>
+                              </tr>
+                            );
+                          })
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
                 </div>
               </div>
-            </section>
+            </CollapsibleOptions>
           )}
 
           <DataTable<Party>
@@ -1062,6 +1102,9 @@ export const Parties: React.FC = () => {
             data={parties}
             keyExtractor={(p) => p.id}
             exportFileName={`parties_${activeTab}`}
+            columnPickerKey={`parties_${activeTab}`}
+            hideEmptyColumns
+            primaryRowAction={getPrimaryRowAction}
             rowActions={getRowActions}
             previewTitle={(p) => p.name}
             previewSubtitle={(p) => `${p.city} • ${p.phone}`}

@@ -23,6 +23,8 @@ import { Button } from '../components/Button';
 import { Column, DataTable, RowAction } from '../components/DataTable';
 import { Input } from '../components/Input';
 import { Modal } from '../components/Modal';
+import { PageHeader } from '../components/PageHeader';
+import { InlineErrorCard } from '../components/PageStateCards';
 import { TableSkeleton } from '../components/Skeletons';
 import { StatusBadge } from '../components/StatusBadge';
 
@@ -193,49 +195,37 @@ export const Alerts: React.FC = () => {
 
   return (
     <div className="space-y-6" dir="rtl">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-[var(--color-line)]">
-        <div>
-          <h1 className="clinical-heading-1 flex items-center gap-2.5">
-            <ShieldAlert className="w-7 h-7 text-[var(--color-danger-ink)] shrink-0" strokeWidth={1.75} />
-            <span>{AR_STRINGS.alerts.title}</span>
-          </h1>
-          <p className="text-[14px] text-[var(--color-muted)] mt-1 clinical-prose">
-            {AR_STRINGS.alerts.subtitle} — {office?.name || 'المكتب الطبي'}
-          </p>
-        </div>
-
-        <div className="flex items-center gap-2 shrink-0">
-          {highSeverityCount > 0 && (
-            <StatusBadge variant="danger">
-              <span className="num-tabular">{highSeverityCount}</span> تنبيهات عالية الخطورة
+      <PageHeader
+        title={AR_STRINGS.alerts.title}
+        summary={`${AR_STRINGS.alerts.subtitle} — ${office?.name || 'المكتب الطبي'}`}
+        secondaryActions={
+          <div className="flex flex-wrap items-center gap-2">
+            {highSeverityCount > 0 && (
+              <StatusBadge variant="danger">
+                <span className="num-tabular">{highSeverityCount}</span> تنبيهات عالية الخطورة
+              </StatusBadge>
+            )}
+            <StatusBadge variant={unreviewedCount > 0 ? 'warning' : 'success'}>
+              بانتظار المراجعة: <span className="num-tabular">{unreviewedCount}</span>
             </StatusBadge>
-          )}
-          <StatusBadge variant={unreviewedCount > 0 ? 'warning' : 'success'}>
-            بانتظار المراجعة: <span className="num-tabular">{unreviewedCount}</span>
-          </StatusBadge>
-          <Button
-            variant="secondary"
-            size="sm"
-            onClick={() => void loadAlerts()}
-            leftIcon={<RefreshCw className="w-4 h-4" strokeWidth={1.75} />}
-          >
-            تحديث
-          </Button>
-        </div>
-      </div>
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() => void loadAlerts()}
+              leftIcon={<RefreshCw className="w-4 h-4" strokeWidth={1.75} />}
+            >
+              تحديث
+            </Button>
+          </div>
+        }
+      />
 
       {loadError && (
-        <div
-          role="alert"
-          className="p-4 rounded-[var(--radius-control)] bg-[var(--color-danger-bg)] border border-[var(--color-danger-border)] flex items-center justify-between gap-3"
-        >
-          <span className="text-[14px] font-semibold text-[var(--color-danger-ink)]">
-            {loadError}
-          </span>
-          <Button variant="secondary" size="sm" onClick={() => void loadAlerts()}>
-            إعادة المحاولة
-          </Button>
-        </div>
+        <InlineErrorCard
+          title="تعذر تحميل التنبيهات الرقابية"
+          message={loadError}
+          onRetry={() => void loadAlerts()}
+        />
       )}
 
       {loading ? (

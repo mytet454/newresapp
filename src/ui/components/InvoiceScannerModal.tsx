@@ -367,7 +367,7 @@ export const InvoiceScannerModal: React.FC<InvoiceScannerModalProps> = ({
 
         {/* Live Camera Video */}
         {cameraActive && (
-          <div className="rounded-[var(--radius-control)] overflow-hidden border border-[var(--color-line)] bg-black">
+          <div className="relative rounded-[var(--radius-card)] overflow-hidden border border-line bg-black shadow-[var(--shadow-level-2)]">
             <video
               ref={videoRef}
               autoPlay
@@ -375,6 +375,18 @@ export const InvoiceScannerModal: React.FC<InvoiceScannerModalProps> = ({
               muted
               className="w-full max-h-64 object-contain"
             />
+            {/* Corner viewfinder guides */}
+            <div className="pointer-events-none absolute inset-4 rounded-[12px] border border-white/25" aria-hidden="true">
+              <span className="absolute top-0 right-0 w-6 h-6 border-t-2 border-r-2 border-primary rounded-tr-[10px]" />
+              <span className="absolute top-0 left-0 w-6 h-6 border-t-2 border-l-2 border-primary rounded-tl-[10px]" />
+              <span className="absolute bottom-0 right-0 w-6 h-6 border-b-2 border-r-2 border-primary rounded-br-[10px]" />
+              <span className="absolute bottom-0 left-0 w-6 h-6 border-b-2 border-l-2 border-primary rounded-bl-[10px]" />
+            </div>
+            <div className="pointer-events-none absolute bottom-3 inset-x-0 flex justify-center">
+              <span className="clinical-glass px-3 py-1 rounded-[var(--radius-control)] text-[12px] font-semibold text-ink border border-line/60 shadow-[var(--shadow-level-1)]">
+                ضع حدود الفاتورة داخل الإطار
+              </span>
+            </div>
           </div>
         )}
 

@@ -14,6 +14,15 @@ export interface AppConfig {
   lockoutMinutes: number;
   timezone: string;
   dateFormat: string;
+  demoMode: boolean;
+}
+
+function resolveDemoMode(): boolean {
+  try {
+    return import.meta.env.VITE_DEMO_MODE === 'true';
+  } catch {
+    return false;
+  }
 }
 
 export const APP_CONFIG: AppConfig = {
@@ -27,4 +36,9 @@ export const APP_CONFIG: AppConfig = {
   lockoutMinutes: 15,
   timezone: 'Asia/Baghdad',
   dateFormat: 'dd/mm/yyyy',
+  demoMode: resolveDemoMode(),
 };
+
+export function isDemoMode(): boolean {
+  return APP_CONFIG.demoMode === true;
+}

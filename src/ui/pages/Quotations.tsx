@@ -4,7 +4,7 @@
  * - List view with status filter (ساري / محول لفاتورة / منتهي الصلاحية) & Drawer preview
  * - Create quotation with lines, validity date, discount, blur validation
  * - Detail view with one-click "تحويل إلى فاتورة" (identical lines & totals)
- * - Official Arabic RTL Print / Save to PDF modal (#printable-section + window.print())
+ * - Official Arabic RTL Print / Save to PDF modal (QuotationPrint + usePrint())
  */
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -20,6 +20,7 @@ import {
 } from 'lucide-react';
 import { Party, ProductStockInfo, Quotation } from '../../domain/types';
 import { services } from '../../services';
+import { secureRandomId } from '../../utils/random';
 import { useAuth } from '../context/AuthContext';
 import { useNavigationIntent } from '../context/NavigationIntentContext';
 import { useToast } from '../context/ToastContext';
@@ -30,6 +31,8 @@ import { Column, DataTable, RowAction } from '../components/DataTable';
 import { Input } from '../components/Input';
 import { Modal } from '../components/Modal';
 import { MoneyInput } from '../components/MoneyInput';
+import { PageHeader } from '../components/PageHeader';
+import { InlineErrorCard } from '../components/PageStateCards';
 import { QuantityInput } from '../components/QuantityInput';
 import { SearchableSelect } from '../components/SearchableSelect';
 import { SegmentedControl } from '../components/SegmentedControl';
@@ -46,7 +49,7 @@ interface DraftQuoteLine {
 }
 
 function makeUid(): string {
-  return 'ql_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6);
+  return secureRandomId('ql', '', 6);
 }
 
 function addDaysYmd(days: number): string {
@@ -54,8 +57,11 @@ function addDaysYmd(days: number): string {
   return d.toISOString().slice(0, 10);
 }
 
+import { QuotationPrint, usePrint } from '../print';
+
 export const Quotations: React.FC = () => {
   const { user, office } = useAuth();
+  const { print } = usePrint();
   const { navigateWithIntent } = useNavigationIntent();
   const { showToast } = useToast();
   const isReadOnly = user?.role === 'external_accountant';
@@ -709,41 +715,28 @@ export const Quotations: React.FC = () => {
         </div>
       ) : (
         <>
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-[var(--color-line)]">
-            <div>
-              <h1 className="clinical-heading-1">{AR_STRINGS.quotations.title}</h1>
-              <p className="text-[14px] text-[var(--color-muted)] mt-1 clinical-prose">
-                {AR_STRINGS.quotations.subtitle}
-              </p>
-            </div>
-
-            {!isReadOnly && (
-              <Button
-                variant="primary"
-                onClick={initNewQuotation}
-                leftIcon={<Plus className="w-5 h-5" strokeWidth={1.75} />}
-              >
-                {AR_STRINGS.quotations.newQuotation}
-              </Button>
-            )}
-          </div>
+          <PageHeader
+            title={AR_STRINGS.quotations.title}
+            summary={AR_STRINGS.quotations.subtitle}
+            primaryAction={
+              !isReadOnly ? (
+                <Button
+                  variant="primary"
+                  onClick={initNewQuotation}
+                  leftIcon={<Plus className="w-5 h-5" strokeWidth={1.75} />}
+                >
+                  {AR_STRINGS.quotations.newQuotation}
+                </Button>
+              ) : undefined
+            }
+          />
 
           {loadError ? (
-            <div
-              role="alert"
-              className="clinical-card p-6 border border-[var(--color-danger-border)] bg-[var(--color-danger-bg)]/40 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4"
-            >
-              <span className="text-[14px] font-semibold text-[var(--color-danger-ink)]">
-                {loadError}
-              </span>
-              <Button
-                variant="secondary"
-                onClick={loadData}
-                leftIcon={<RefreshCw className="w-4 h-4" strokeWidth={1.75} />}
-              >
-                إعادة المحاولة
-              </Button>
-            </div>
+            <InlineErrorCard
+              title="تعذر تحميل عروض الأسعار"
+              message={loadError}
+              onRetry={loadData}
+            />
           ) : loading ? (
             <TableSkeleton rows={5} />
           ) : (
@@ -867,154 +860,64 @@ export const Quotations: React.FC = () => {
         title="معاينة وطباعة عرض السعر (PDF RTL)"
         maxWidth="xl"
       >
-        {quoteToPrint && (
-          <div className="space-y-4">
-            <div className="flex items-center justify-between p-3 bg-[var(--color-primary-soft)] border border-[var(--color-primary)] rounded-[var(--radius-control)] text-[14px] text-[var(--color-primary-strong)]">
-              <span>وثيقة عرض سعر رسمية منسقة باللغة العربية للحفظ أو الطباعة كملف PDF.</span>
-              <Button
-                variant="primary"
-                size="sm"
-                onClick={() => window.print()}
-                leftIcon={<Printer className="w-5 h-5" strokeWidth={1.75} />}
-              >
-                طباعة / حفظ PDF
-              </Button>
-            </div>
-
-            <div
-              id="printable-section"
-              className="p-8 bg-white border border-[var(--color-line)] rounded-[var(--radius-control)] text-[var(--color-ink)] space-y-6"
-              dir="rtl"
-              lang="ar"
-            >
-              <div className="flex items-center justify-between border-b-2 border-[var(--color-ink)] pb-4">
-                <div>
-                  <h1 className="text-[20px] font-bold text-[var(--color-ink)]">
-                    {office?.name || 'مكتب المستلزمات الطبية'}
-                  </h1>
-                  <p className="text-[14px] text-[var(--color-muted)] mt-1">
-                    الجمهورية العراقية - {office?.city || 'بغداد'} | هاتف:{' '}
-                    <span className="num-tabular">{office?.phone || '07701234567'}</span>
-                  </p>
-                </div>
-                <div className="text-left text-[14px]">
-                  <div className="font-bold text-[var(--color-ink)]">عرض سعر رسمي</div>
-                  <div className="font-bold text-[var(--color-primary-strong)] mt-0.5 num-tabular">
-                    رقم: {quoteToPrint.number}
-                  </div>
-                  <div className="text-[var(--color-muted)] mt-0.5 num-tabular">
-                    التاريخ: {new Date(quoteToPrint.date).toLocaleDateString('en-CA')}
-                  </div>
-                  <div className="text-[var(--color-muted)] mt-0.5 num-tabular">
-                    صالح حتى: {quoteToPrint.validUntil}
-                  </div>
-                </div>
+        {quoteToPrint && (() => {
+          const printDoc = (
+            <QuotationPrint
+              office={office}
+              number={quoteToPrint.number}
+              date={quoteToPrint.date}
+              validUntil={quoteToPrint.validUntil}
+              partyName={getPartyName(quoteToPrint.partyId)}
+              status={quoteToPrint.status}
+              convertedInvoiceNumber={quoteToPrint.convertedInvoiceNumber}
+              lines={quoteToPrint.lines.map((l) => ({
+                productName: l.productName,
+                quantity: l.quantity,
+                unit: l.unit,
+                unitPrice: l.unitPrice,
+                total: l.total,
+              }))}
+              subtotal={quoteToPrint.subtotal}
+              discount={quoteToPrint.discount}
+              total={quoteToPrint.total}
+              notes={quoteToPrint.notes}
+              preparedByName={user?.name}
+            />
+          );
+          const triggerPrint = () => {
+            void print(printDoc, { title: `عرض سعر - ${quoteToPrint.number}` });
+          };
+          return (
+            <div className="space-y-4">
+              <div className="flex items-center justify-between p-3 bg-[var(--color-primary-soft)] border border-[var(--color-primary)] rounded-[var(--radius-control)] text-[14px] text-[var(--color-primary-strong)]">
+                <span>وثيقة عرض سعر رسمية منسقة باللغة العربية للحفظ أو الطباعة كملف PDF.</span>
+                <Button
+                  variant="primary"
+                  size="sm"
+                  onClick={triggerPrint}
+                  leftIcon={<Printer className="w-5 h-5" strokeWidth={1.75} />}
+                >
+                  طباعة / حفظ PDF
+                </Button>
               </div>
 
-              <div className="p-3 bg-[var(--color-surface-subtle)] border border-[var(--color-line)] rounded-[var(--radius-control)] text-[14px] flex flex-wrap justify-between gap-4">
-                <div>
-                  <span className="text-[var(--color-muted)] block">مقدم إلى:</span>
-                  <span className="font-bold text-[var(--color-ink)]">
-                    {getPartyName(quoteToPrint.partyId)}
-                  </span>
-                </div>
-                <div>
-                  <span className="text-[var(--color-muted)] block">حالة العرض:</span>
-                  <span className="font-bold text-[var(--color-ink)]">
-                    {quoteToPrint.status === 'converted'
-                      ? `محول للفاتورة ${quoteToPrint.convertedInvoiceNumber}`
-                      : quoteToPrint.status === 'expired'
-                      ? 'منتهي الصلاحية'
-                      : 'عرض سعر ساري'}
-                  </span>
-                </div>
-              </div>
+              {printDoc}
 
-              <table className="w-full text-right text-[14px] border border-[var(--color-line)]">
-                <thead className="bg-[var(--color-surface-subtle)] border-b border-[var(--color-line)] font-bold">
-                  <tr>
-                    <th scope="col" className="p-2.5 border-l border-[var(--color-line)]">ت</th>
-                    <th scope="col" className="p-2.5 border-l border-[var(--color-line)]">المادة الطبية</th>
-                    <th scope="col" className="p-2.5 border-l border-[var(--color-line)] text-center">الكمية</th>
-                    <th scope="col" className="p-2.5 border-l border-[var(--color-line)] text-left">سعر الوحدة (د.ع)</th>
-                    <th scope="col" className="p-2.5 text-left">المجموع (د.ع)</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[var(--color-line)]">
-                  {quoteToPrint.lines.map((l, idx) => (
-                    <tr key={`${l.productId}_${idx}`}>
-                      <td className="p-2.5 border-l border-[var(--color-line)] text-center num-tabular">
-                        {idx + 1}
-                      </td>
-                      <td className="p-2.5 border-l border-[var(--color-line)] font-medium">
-                        {l.productName}
-                      </td>
-                      <td className="p-2.5 border-l border-[var(--color-line)] text-center num-tabular">
-                        {l.quantity} {l.unit}
-                      </td>
-                      <td className="p-2.5 border-l border-[var(--color-line)] text-left num-tabular">
-                        {formatWesternInt(l.unitPrice)}
-                      </td>
-                      <td className="p-2.5 text-left font-bold num-tabular">
-                        {formatWesternInt(l.total)}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-
-              <div className="flex flex-col sm:flex-row justify-between items-start gap-4 pt-2">
-                <div className="text-[14px] text-[var(--color-muted)] max-w-sm">
-                  {quoteToPrint.notes && (
-                    <p className="bg-[var(--color-surface-subtle)] p-2.5 rounded-[var(--radius-control)] border border-[var(--color-line)]">
-                      <strong>ملاحظات وشروط التجهيز:</strong> {quoteToPrint.notes}
-                    </p>
-                  )}
-                </div>
-
-                <div className="w-full sm:w-64 space-y-1.5 text-[14px] border border-[var(--color-line)] p-3 rounded-[var(--radius-control)] bg-[var(--color-surface-subtle)]">
-                  <div className="flex justify-between text-[var(--color-ink)]">
-                    <span>المجموع الفرعي:</span>
-                    <span className="num-tabular">
-                      {formatWesternInt(quoteToPrint.subtotal)} د.ع
-                    </span>
-                  </div>
-                  {quoteToPrint.discount > 0 && (
-                    <div className="flex justify-between text-[var(--color-danger-ink)]">
-                      <span>الخصم:</span>
-                      <span className="num-tabular">
-                        - {formatWesternInt(quoteToPrint.discount)} د.ع
-                      </span>
-                    </div>
-                  )}
-                  <div className="flex justify-between text-[var(--color-ink)] font-bold text-[15px] border-t border-[var(--color-line)] pt-1.5">
-                    <span>الصافي الإجمالي:</span>
-                    <span className="num-tabular">{formatWesternInt(quoteToPrint.total)} د.ع</span>
-                  </div>
-                </div>
-              </div>
-
-              <div className="pt-6 border-t border-[var(--color-line)] flex flex-wrap justify-between gap-4 text-[14px] text-[var(--color-muted)]">
-                <div>معد العرض: {user?.name}</div>
-                <div>صالح حتى: {quoteToPrint.validUntil}</div>
-                <div>ختم المكتب: ___________________</div>
+              <div className="flex justify-end gap-3 pt-2">
+                <Button variant="secondary" onClick={() => setQuoteToPrint(null)}>
+                  {AR_STRINGS.common.back}
+                </Button>
+                <Button
+                  variant="primary"
+                  onClick={triggerPrint}
+                  leftIcon={<Printer className="w-5 h-5" strokeWidth={1.75} />}
+                >
+                  طباعة الآن
+                </Button>
               </div>
             </div>
-
-            <div className="flex justify-end gap-3 pt-2">
-              <Button variant="secondary" onClick={() => setQuoteToPrint(null)}>
-                {AR_STRINGS.common.back}
-              </Button>
-              <Button
-                variant="primary"
-                onClick={() => window.print()}
-                leftIcon={<Printer className="w-5 h-5" strokeWidth={1.75} />}
-              >
-                طباعة الآن
-              </Button>
-            </div>
-          </div>
-        )}
+          );
+        })()}
       </Modal>
     </div>
   );

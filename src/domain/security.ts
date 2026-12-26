@@ -467,11 +467,13 @@ export async function hashPasswordPbkdf2(
 }
 
 /**
- * Verify plaintext password against stored PBKDF2 hash (or legacy seed h_ hash for seamless demo login upgrade).
+ * Verify plaintext password against stored PBKDF2 hash.
+ * Legacy 32-bit h_ hashes are rejected unless allowLegacyHash is explicitly enabled (demoMode only).
  */
 export async function verifyPasswordHashAsync(
   passwordPlain: string,
-  storedHash: string
+  storedHash: string,
+  options?: { allowLegacyHash?: boolean }
 ): Promise<boolean> {
   if (!passwordPlain || !storedHash) return false;
   if (isPbkdf2Hash(storedHash)) {
@@ -495,7 +497,7 @@ export async function verifyPasswordHashAsync(
     const derivedBits = await cryptoObj.subtle.deriveBits(
       {
         name: 'PBKDF2',
-        salt,
+        salt: salt as BufferSource,
         iterations,
         hash: 'SHA-256',
       },
@@ -505,7 +507,10 @@ export async function verifyPasswordHashAsync(
     return constantTimeEqualBytes(new Uint8Array(derivedBits), expected);
   }
 
-  // Legacy demo hash verification (32-bit fallback used only by pre-existing seed data until upgraded on login)
+  // Legacy 32-bit h_ hashes are accepted ONLY in demoMode
+  if (!options?.allowLegacyHash) {
+    return false;
+  }
   return legacyHashPassword(passwordPlain) === storedHash;
 }
 
@@ -741,6 +746,14 @@ export class SlidingWindowRateLimiter {
     } else {
       this.buckets.clear();
     }
+  }
+
+  capture(): Array<[string, number[]]> {
+    return Array.from(this.buckets.entries()).map(([k, list]) => [k, [...list]]);
+  }
+
+  restore(snapshot: Array<[string, number[]]>): void {
+    this.buckets = new Map(snapshot.map(([k, list]) => [k, [...list]]));
   }
 }
 

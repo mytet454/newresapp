@@ -14,6 +14,8 @@ import { AR_STRINGS } from '../strings/ar';
 import { Button } from '../components/Button';
 import { Column, DataTable, RowAction } from '../components/DataTable';
 import { Modal } from '../components/Modal';
+import { PageHeader } from '../components/PageHeader';
+import { InlineErrorCard } from '../components/PageStateCards';
 import { TableSkeleton } from '../components/Skeletons';
 import { StatusBadge } from '../components/StatusBadge';
 
@@ -208,36 +210,27 @@ export const AuditLogPage: React.FC = () => {
 
   return (
     <div className="space-y-6" dir="rtl">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-[var(--color-line)]">
-        <div>
-          <h1 className="clinical-heading-1">سجل الرقابة والتدقيق</h1>
-          <p className="text-[14px] text-[var(--color-muted)] mt-1 clinical-prose">
-            توثيق من نفذ الإجراء وماذا تغير (قبل وبعد) في {office?.name || 'المكتب'}
-          </p>
-        </div>
-
-        <Button
-          variant="secondary"
-          size="sm"
-          onClick={loadLogs}
-          leftIcon={<RefreshCw className="w-5 h-5" strokeWidth={1.75} />}
-        >
-          تحديث السجل
-        </Button>
-      </div>
+      <PageHeader
+        title="سجل الرقابة والتدقيق"
+        summary={`توثيق من نفذ الإجراء وماذا تغير (قبل وبعد) في ${office?.name || 'المكتب'}`}
+        secondaryActions={
+          <Button
+            variant="secondary"
+            size="sm"
+            onClick={loadLogs}
+            leftIcon={<RefreshCw className="w-4 h-4" strokeWidth={1.75} />}
+          >
+            تحديث السجل
+          </Button>
+        }
+      />
 
       {loadError && (
-        <div
-          role="alert"
-          className="p-4 rounded-[var(--radius-control)] bg-[var(--color-danger-bg)] border border-[var(--color-danger-border)] flex items-center justify-between gap-3"
-        >
-          <span className="text-[14px] font-semibold text-[var(--color-danger-ink)]">
-            {loadError}
-          </span>
-          <Button variant="secondary" size="sm" onClick={loadLogs}>
-            إعادة المحاولة
-          </Button>
-        </div>
+        <InlineErrorCard
+          title="تعذر تحميل سجل الرقابة"
+          message={loadError}
+          onRetry={loadLogs}
+        />
       )}
 
       {loading ? (

@@ -2,6 +2,7 @@
  * src/ui/components/Button.tsx
  * Clinical Ledger Design System Button.
  * - Variants: primary | secondary | ghost | danger (outline mapped to secondary for compatibility)
+ * - Uses --color-on-primary / --color-on-danger so solid buttons stay crisp in light AND dark modes
  * - Touch target >= 44px
  * - Preserves exact width during isLoading (invisible label + centered spinner)
  * - Active press scale(0.96), no transition:all, visible focus ring
@@ -40,19 +41,19 @@ export const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
 
     const sizeClasses: Record<'sm' | 'md' | 'lg', string> = {
       sm: 'text-[14px] px-3.5 py-2 gap-1.5',
-      md: 'text-[16px] px-4 py-2.5 gap-2',
+      md: 'text-[15px] px-4 py-2.5 gap-2',
       lg: 'text-[16px] px-6 py-3 gap-2.5',
     };
 
     const variantClasses: Record<'primary' | 'secondary' | 'danger' | 'ghost', string> = {
       primary:
-        'bg-[var(--color-primary)] hover:bg-[var(--color-primary-strong)] text-[var(--color-surface)] border border-transparent',
+        'w1-btn-primary text-on-primary border border-transparent',
       secondary:
-        'bg-[var(--color-surface)] hover:bg-[var(--color-surface-subtle)] text-[var(--color-ink)] border border-[var(--color-control-border)]',
+        'bg-surface hover:bg-surface-subtle text-ink border border-control-border/75 shadow-[var(--shadow-level-1)] active:shadow-[var(--shadow-press)]',
       danger:
-        'bg-[var(--color-danger-ink)] hover:opacity-95 text-[var(--color-surface)] border border-transparent',
+        'bg-danger-solid hover:opacity-90 text-on-danger border border-transparent shadow-[inset_0_1px_0_rgba(255,255,255,0.2)]',
       ghost:
-        'bg-transparent hover:bg-[var(--color-surface-subtle)] text-[var(--color-ink)] border border-transparent',
+        'bg-transparent hover:bg-surface-subtle text-ink border border-transparent',
     };
 
     return (
@@ -65,7 +66,7 @@ export const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
         {...props}
       >
         <span
-          className={`inline-flex items-center justify-center gap-inherit ${
+          className={`inline-flex items-center justify-center ${
             isLoading ? 'opacity-0' : 'opacity-100'
           }`}
           style={{ gap: 'inherit' }}

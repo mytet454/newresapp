@@ -74,7 +74,7 @@ export const VerifyInvoice: React.FC<VerifyInvoiceProps> = ({ token, onBackHome 
       <div className="w-full max-w-lg mx-auto space-y-6">
         {/* Platform Brand Header */}
         <div className="text-center space-y-2">
-          <div className="mx-auto w-14 h-14 rounded-[var(--radius-card)] bg-[var(--color-primary)] text-[var(--color-surface)] flex items-center justify-center shadow-[var(--shadow-card)]">
+          <div className="mx-auto w-14 h-14 rounded-[var(--radius-card)] bg-primary text-on-primary flex items-center justify-center shadow-[var(--shadow-card)]">
             <QrCode className="w-7 h-7" strokeWidth={1.75} />
           </div>
           <h1 className="clinical-heading-1">{AR_STRINGS.verify.title}</h1>

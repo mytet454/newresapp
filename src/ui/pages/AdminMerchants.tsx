@@ -16,6 +16,8 @@ import { Button } from '../components/Button';
 import { Column, DataTable, RowAction } from '../components/DataTable';
 import { Textarea } from '../components/Input';
 import { Modal } from '../components/Modal';
+import { PageHeader } from '../components/PageHeader';
+import { InlineErrorCard } from '../components/PageStateCards';
 import { TableSkeleton } from '../components/Skeletons';
 import { StatusBadge } from '../components/StatusBadge';
 
@@ -29,9 +31,38 @@ export const AdminMerchants: React.FC = () => {
   const [filterStatus, setFilterStatus] = useState<string>('all');
 
   const [selectedOffice, setSelectedOffice] = useState<Office | null>(null);
+  const [selectedLicenseUrl, setSelectedLicenseUrl] = useState<string | null>(null);
+  const [isLoadingLicense, setIsLoadingLicense] = useState(false);
   const [rejectionReason, setRejectionReason] = useState('');
   const [rejectionError, setRejectionError] = useState<string | undefined>(undefined);
   const [isProcessing, setIsProcessing] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    if (!user || !selectedOffice) {
+      setSelectedLicenseUrl(null);
+      setIsLoadingLicense(false);
+      return;
+    }
+    setIsLoadingLicense(true);
+    services
+      .getOfficeLicenseAttachment(user, selectedOffice.id)
+      .then((res) => {
+        if (!active) return;
+        setSelectedLicenseUrl(res.licenseDataUrl || null);
+      })
+      .catch(() => {
+        if (!active) return;
+        setSelectedLicenseUrl(null);
+      })
+      .finally(() => {
+        if (!active) return;
+        setIsLoadingLicense(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [user, selectedOffice?.id]);
 
   const loadOffices = async () => {
     if (!user) return;
@@ -159,25 +190,17 @@ export const AdminMerchants: React.FC = () => {
 
   return (
     <div className="space-y-6" dir="rtl">
-      <div className="pb-4 border-b border-[var(--color-line)]">
-        <h1 className="clinical-heading-1">{AR_STRINGS.admin.title}</h1>
-        <p className="text-[14px] text-[var(--color-muted)] mt-1 clinical-prose">
-          {AR_STRINGS.admin.subtitle}
-        </p>
-      </div>
+      <PageHeader
+        title={AR_STRINGS.admin.title}
+        summary={AR_STRINGS.admin.subtitle}
+      />
 
       {loadError && (
-        <div
-          role="alert"
-          className="p-4 rounded-[var(--radius-control)] bg-[var(--color-danger-bg)] border border-[var(--color-danger-border)] flex items-center justify-between gap-3"
-        >
-          <span className="text-[14px] font-semibold text-[var(--color-danger-ink)]">
-            {loadError}
-          </span>
-          <Button variant="secondary" size="sm" onClick={loadOffices}>
-            إعادة المحاولة
-          </Button>
-        </div>
+        <InlineErrorCard
+          title="تعذر تحميل قائمة المكاتب"
+          message={loadError}
+          onRetry={loadOffices}
+        />
       )}
 
       {loading ? (
@@ -252,13 +275,23 @@ export const AdminMerchants: React.FC = () => {
                   تاريخ الرفع: {selectedOffice.licenseUploadedAt.slice(0, 10)}
                 </p>
               )}
-              {isSafeImageDataUrl(selectedOffice.licenseDataUrl) && (
+              {isLoadingLicense ? (
+                <p className="text-[13px] text-[var(--color-muted)]">جاري تحميل المرفق...</p>
+              ) : isSafeImageDataUrl(selectedLicenseUrl || undefined) ? (
                 <img
-                  src={selectedOffice.licenseDataUrl}
+                  src={selectedLicenseUrl!}
                   alt={`وثيقة ترخيص ${selectedOffice.name}`}
                   className="max-h-48 mx-auto rounded-[var(--radius-control)] border border-[var(--color-line)] mt-2"
                 />
-              )}
+              ) : selectedLicenseUrl && /^data:application\/pdf;base64,/i.test(selectedLicenseUrl) ? (
+                <a
+                  href={selectedLicenseUrl}
+                  download={selectedOffice.licenseFile || 'license.pdf'}
+                  className="inline-flex items-center justify-center min-h-[44px] px-4 rounded-[var(--radius-control)] bg-[var(--color-surface)] border border-[var(--color-primary)] text-[14px] font-semibold text-[var(--color-primary-strong)] hover:bg-[var(--color-primary-soft)]"
+                >
+                  تنزيل وثيقة PDF
+                </a>
+              ) : null}
             </div>
 
             <Textarea

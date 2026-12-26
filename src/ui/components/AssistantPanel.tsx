@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import { askAssistantWithGemini, isMerchantSideUser } from '../../ai/assistant';
 import { AssistantChatMessage } from '../../domain/types';
+import { secureRandomId } from '../../utils/random';
 import { useAuth } from '../context/AuthContext';
 import { AR_STRINGS } from '../strings/ar';
 import { Button } from './Button';
@@ -49,7 +50,7 @@ export const AssistantPanel: React.FC<AssistantPanelProps> = ({ isOpen, onClose 
 
     setErrorBanner(null);
     const userMsg: AssistantChatMessage = {
-      id: `u_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      id: secureRandomId('u', '', 6),
       role: 'user',
       text: question,
       createdAt: new Date().toISOString(),
@@ -65,7 +66,7 @@ export const AssistantPanel: React.FC<AssistantPanelProps> = ({ isOpen, onClose 
     try {
       const result = await askAssistantWithGemini(user, question, nextHistory);
       const assistantMsg: AssistantChatMessage = {
-        id: `a_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        id: secureRandomId('a', '', 6),
         role: 'assistant',
         text: result.answer,
         numbersUsed: result.numbersUsed,
@@ -220,21 +221,21 @@ export const AssistantPanel: React.FC<AssistantPanelProps> = ({ isOpen, onClose 
                   {!msg.error && (
                     <div
                       data-testid="assistant-numbers-used"
-                      className="pt-2.5 border-t border-[var(--color-line)] space-y-1.5"
+                      className="rounded-[var(--radius-control)] bg-surface-subtle/60 border border-line px-3 py-2.5 space-y-1.5"
                     >
-                      <div className="text-[13px] font-semibold text-[var(--color-muted)] flex items-center gap-1.5">
-                        <ShieldAlert className="w-4 h-4 shrink-0" strokeWidth={1.75} />
+                      <div className="text-[12px] font-semibold text-muted flex items-center gap-1.5">
+                        <ShieldAlert className="w-3.5 h-3.5 shrink-0" strokeWidth={1.75} />
                         <span>{AR_STRINGS.assistant.numbersUsedTitle}</span>
                       </div>
                       {msg.numbersUsed && msg.numbersUsed.length > 0 ? (
-                        <dl className="divide-y divide-[var(--color-line)] text-[13px]">
+                        <dl className="divide-y divide-line text-[13px]">
                           {msg.numbersUsed.map((num, idx) => (
                             <div
                               key={`${num.label}_${idx}`}
                               className="py-1.5 flex items-center justify-between gap-3"
                             >
-                              <dt className="text-[var(--color-muted)] truncate">{num.label}</dt>
-                              <dd className="num-tabular font-bold text-[var(--color-ink)] shrink-0">
+                              <dt className="text-muted truncate">{num.label}</dt>
+                              <dd className="num-tabular font-bold text-ink shrink-0">
                                 {num.value}
                                 {num.unit ? ` ${num.unit}` : ''}
                               </dd>
@@ -242,7 +243,7 @@ export const AssistantPanel: React.FC<AssistantPanelProps> = ({ isOpen, onClose 
                           ))}
                         </dl>
                       ) : (
-                        <p className="text-[13px] text-[var(--color-muted)]">
+                        <p className="text-[13px] text-muted">
                           لا توجد أرقام مستخدمة لهذا الرد.
                         </p>
                       )}

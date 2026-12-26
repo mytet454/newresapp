@@ -26,13 +26,13 @@ export const ConsequenceBox: React.FC<ConsequenceBoxProps> = ({
 
   const wrapperColors =
     variant === 'danger'
-      ? 'bg-[var(--color-danger-bg)]/55 border-[var(--color-danger-border)] text-[var(--color-danger-ink)]'
-      : 'bg-[var(--color-primary-soft)]/55 border-[var(--color-primary)]/30 text-[var(--color-ink)]';
+      ? 'bg-danger-bg/60 border-danger-border text-danger-ink'
+      : 'bg-primary-soft/60 border-primary/35 text-ink';
 
   const headingColor =
     variant === 'danger'
-      ? 'text-[var(--color-danger-ink)]'
-      : 'text-[var(--color-primary-strong)]';
+      ? 'text-danger-ink'
+      : 'text-primary-strong';
 
   return (
     <div
@@ -59,22 +59,22 @@ export const ConsequenceBox: React.FC<ConsequenceBoxProps> = ({
       </ul>
 
       {mode === 'accountant' && consequence.journalPreview.length > 0 && (
-        <div className="pt-2 border-t border-[var(--color-line)] overflow-x-auto">
-          <div className="text-[13px] font-semibold text-[var(--color-muted)] mb-1.5">
+        <div className="pt-2 border-t border-line overflow-x-auto">
+          <div className="text-[13px] font-semibold text-muted mb-1.5">
             القيد المحاسبي التلقائي المتوقع:
           </div>
-          <table className="w-full text-[13px] bg-[var(--color-surface)] border border-[var(--color-line)] rounded-[8px] overflow-hidden">
-            <thead className="bg-[var(--color-surface-subtle)] border-b border-[var(--color-line)] text-[var(--color-muted)]">
+          <table className="w-full text-[13px] bg-surface border border-line rounded-[8px] overflow-hidden">
+            <thead className="bg-surface-subtle border-b border-line text-muted">
               <tr>
                 <th className="py-1.5 px-2.5 text-right font-semibold">الحساب</th>
                 <th className="py-1.5 px-2.5 text-right font-semibold">مدين</th>
                 <th className="py-1.5 px-2.5 text-right font-semibold">دائن</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-[var(--color-line)]">
+            <tbody className="divide-y divide-line">
               {consequence.journalPreview.map((line, idx) => (
                 <tr key={idx}>
-                  <td className="py-1.5 px-2.5 font-medium text-[var(--color-ink)]">
+                  <td className="py-1.5 px-2.5 font-medium text-ink">
                     {line.accountName}
                   </td>
                   <td className="py-1.5 px-2.5">

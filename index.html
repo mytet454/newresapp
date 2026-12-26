@@ -2,21 +2,28 @@
 <html lang="ar" dir="rtl">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <title>سوق المستلزمات الطبية - العراق</title>
     <meta name="description" content="منصة سوق المستلزمات الطبية ونظام المحاسبة وإدارة المستودعات للمكاتب والمستشفيات في العراق" />
     <meta property="og:title" content="سوق المستلزمات الطبية - العراق" />
     <meta property="og:description" content="منصة سوق المستلزمات الطبية ونظام المحاسبة وإدارة المستودعات للمكاتب والمستشفيات في العراق" />
     <meta property="og:type" content="website" />
     <meta name="twitter:card" content="summary_large_image" />
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@300;400;500;600;700;800;900&display=swap" rel="stylesheet">
+    <link rel="icon" type="image/svg+xml" href="/icon.svg" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
     <link rel="manifest" href="/manifest.json" />
-    <meta name="theme-color" content="#0d9488" />
+    <meta name="theme-color" content="#0B7285" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&family=Tajawal:wght@400;500;700&display=swap"
+      rel="stylesheet"
+    />
+    <script src="/theme-init.js"></script>
   </head>
-  <body class="bg-slate-50 text-slate-800 antialiased font-['Cairo',sans-serif] selection:bg-teal-500 selection:text-white">
+  <body class="bg-canvas text-ink antialiased selection:bg-primary selection:text-on-primary">
     <div id="root"></div>
+    <div id="print-root" aria-hidden="true"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

@@ -53,13 +53,13 @@ export const Input = React.forwardRef<HTMLInputElement, InputProps>(
             ref={ref}
             aria-invalid={Boolean(error) || undefined}
             aria-describedby={describedBy}
-            className={`w-full bg-[var(--color-surface)] border rounded-[var(--radius-control)] text-[var(--color-ink)] placeholder:text-[var(--color-placeholder)] text-[16px] font-medium transition-colors duration-150 min-h-[44px] clinical-focus
+            className={`w-full bg-input-bg/75 focus:bg-surface border rounded-[var(--radius-control)] text-[var(--color-ink)] placeholder:text-[var(--color-placeholder)] text-[16px] font-medium transition-colors duration-150 min-h-[44px] w1-input-focus
               ${rightIcon ? 'pr-11' : 'pr-3.5'}
               ${leftIcon ? 'pl-11' : 'pl-3.5'}
               ${
                 error
-                  ? 'border-[var(--color-danger-ink)] bg-[var(--color-danger-bg)]/30'
-                  : 'border-[var(--color-control-border)] hover:border-[var(--color-primary)] focus:border-[var(--color-primary)]'
+                  ? 'border-[var(--color-danger-ink)] bg-[var(--color-danger-bg)]/35'
+                  : 'border-transparent hover:border-[var(--color-control-border)]/70 focus:border-[var(--color-primary)]'
               }
               ${props.disabled ? 'bg-[var(--color-surface-subtle)] cursor-not-allowed opacity-75' : ''}
               ${className}
@@ -127,11 +127,11 @@ export const Textarea = React.forwardRef<HTMLTextAreaElement, TextareaProps>(
           rows={rows}
           aria-invalid={Boolean(error) || undefined}
           aria-describedby={describedBy}
-          className={`w-full bg-[var(--color-surface)] border rounded-[var(--radius-control)] text-[var(--color-ink)] placeholder:text-[var(--color-placeholder)] text-[16px] font-medium p-3.5 transition-colors duration-150 min-h-[88px] clinical-focus
+          className={`w-full bg-input-bg/75 focus:bg-surface border rounded-[var(--radius-control)] text-[var(--color-ink)] placeholder:text-[var(--color-placeholder)] text-[16px] font-medium p-3.5 transition-colors duration-150 min-h-[88px] w1-input-focus
             ${
               error
-                ? 'border-[var(--color-danger-ink)] bg-[var(--color-danger-bg)]/30'
-                : 'border-[var(--color-control-border)] hover:border-[var(--color-primary)] focus:border-[var(--color-primary)]'
+                ? 'border-[var(--color-danger-ink)] bg-[var(--color-danger-bg)]/35'
+                : 'border-transparent hover:border-[var(--color-control-border)]/70 focus:border-[var(--color-primary)]'
             }
             ${props.disabled ? 'bg-[var(--color-surface-subtle)] cursor-not-allowed opacity-75' : ''}
             ${className}
